@@ -316,6 +316,27 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
         }
     }
 
+    /// Configures optional native output without failing an otherwise healthy realtime session.
+    func setRemoteAudioPlaybackDevice(
+        _ deviceUID: String?,
+        gain: Float
+    ) async throws {
+        guard gain.isFinite, (0...4).contains(gain), deviceUID?.isEmpty != true else {
+            throw XmaxError(code: .invalidConfiguration, message: "Invalid audio playback route or gain")
+        }
+        let percentage = Int((gain * 100).rounded())
+        for attempt in 0..<12 {
+            try Task.checkCancellation()
+            do {
+                try streamController.setAudioPlaybackDevice(deviceUID, gain: percentage)
+                return
+            } catch RtcAudioPlaybackRouteError.awaitingDevice {
+                if attempt < 11 { try await Task.sleep(for: .milliseconds(50)) }
+            }
+        }
+        throw XmaxError(code: .rtcError, message: "Native playback device could not be confirmed")
+    }
+
     /// Enables or disables interpolation of generated remote video.
     func setFrameInterpolationEnabled(
         _ enabled: Bool

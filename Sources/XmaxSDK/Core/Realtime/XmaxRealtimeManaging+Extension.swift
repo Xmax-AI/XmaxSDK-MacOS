@@ -13,6 +13,16 @@ import Foundation
 /// Provides common defaults for local stream creation and generation calls.
 public extension XmaxRealtimeManaging {
 
+    /// Custom managers without a native RTC engine cannot route to a device.
+    func setRemoteAudioPlaybackDevice(
+        _ deviceUID: String?,
+        gain: Float
+    ) async throws {
+        if deviceUID != nil {
+            throw XmaxError(code: .rtcError, message: "Native audio playback routing is unavailable")
+        }
+    }
+
     /// Provides empty observation for custom managers without a local capture implementation.
     func setLocalMediaFrameListener(
         tracks: Set<RealtimeMediaTrack>,

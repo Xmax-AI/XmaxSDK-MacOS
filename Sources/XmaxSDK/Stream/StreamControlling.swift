@@ -122,6 +122,12 @@ protocol StreamControlling: Sendable {
         _ volume: Float
     ) throws
 
+    /// Routes native playout to a specific Core Audio output with an integer percentage gain.
+    func setAudioPlaybackDevice(
+        _ deviceUID: String?,
+        gain: Int
+    ) throws
+
     /// Joins an RTC room and publishes local media.
     ///
     /// - Parameters:

@@ -317,6 +317,18 @@ final class RtcManager: RtcManaging, @unchecked Sendable {
         }
     }
 
+    /// Updates only the audio renderer on this manager's exclusive engine lease.
+    func setAudioPlaybackDevice(
+        _ deviceUID: String?,
+        gain: Int
+    ) throws {
+        if deviceUID == nil {
+            try withOptionalEngine { try $0.setAudioPlaybackDevice(nil, gain: gain) }
+        } else {
+            try withEngine { try $0.setAudioPlaybackDevice(deviceUID, gain: gain) }
+        }
+    }
+
     /// Sets audio playback volume for a remote user.
     ///
     /// - Parameters:

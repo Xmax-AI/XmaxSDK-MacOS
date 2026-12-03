@@ -129,6 +129,12 @@ protocol RtcManaging: Sendable {
         subscribe: Bool
     ) throws
 
+    /// Routes native playout to a specific Core Audio output with an integer percentage gain.
+    func setAudioPlaybackDevice(
+        _ deviceUID: String?,
+        gain: Int
+    ) throws
+
     /// Sets audio playback volume for a remote user.
     ///
     /// - Parameters:
@@ -206,6 +212,16 @@ protocol RtcManaging: Sendable {
 }
 
 extension RtcManaging {
+
+    /// Stubs and alternate RTC transports may omit native output routing.
+    func setAudioPlaybackDevice(
+        _ deviceUID: String?,
+        gain: Int
+    ) throws {
+        if deviceUID != nil {
+            throw XmaxError(code: .rtcError, message: "Native audio playback routing is unavailable")
+        }
+    }
 
     /// Enables external video input for caller-owned byte frames.
     func useExternalVideoSource() throws {
