@@ -13,11 +13,6 @@ import Foundation
 /// Receives remote video frames in SDK-owned pixel buffers.
 typealias RtcRemoteVideoFrameListener = @Sendable (RealtimeVideoFrame) -> Void
 
-/// A newly created Core Audio endpoint can become enumerable asynchronously.
-enum RtcAudioPlaybackRouteError: Error {
-    case awaitingDevice
-}
-
 /// Isolates third-party RTC capabilities from connection waits, timeouts, and lease management.
 protocol RtcPlatform: AnyObject, Sendable {
 
@@ -65,12 +60,6 @@ protocol RtcPlatform: AnyObject, Sendable {
         _ frame: AudioFrame
     ) throws
 
-    /// Routes native playout to a specific Core Audio output with an integer percentage gain.
-    func setAudioPlaybackDevice(
-        _ deviceUID: String?,
-        gain: Int
-    ) throws
-
     /// Creates an independent room adapter without initiating connection.
     ///
     /// - Parameter roomID: The server-assigned RTC room identifier.
@@ -81,17 +70,4 @@ protocol RtcPlatform: AnyObject, Sendable {
     func createRoom(
         roomID: String
     ) throws -> any RtcRoom
-}
-
-extension RtcPlatform {
-
-    /// Platforms without native output routing still support their default playback device.
-    func setAudioPlaybackDevice(
-        _ deviceUID: String?,
-        gain: Int
-    ) throws {
-        if deviceUID != nil {
-            throw XmaxError(code: .rtcError, message: "Native audio playback routing is unavailable")
-        }
-    }
 }

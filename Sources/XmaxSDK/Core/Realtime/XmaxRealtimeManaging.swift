@@ -253,13 +253,6 @@ public protocol XmaxRealtimeManaging: Sendable {
         _ volume: Float
     ) async throws
 
-    /// Routes the native RTC player through a process-private output for the given Core Audio device UID.
-    /// Pass nil to restore system playback. Gain is linear in 0...4 and independent of per-user volume.
-    func setRemoteAudioPlaybackDevice(
-        _ deviceUID: String?,
-        gain: Float
-    ) async throws
-
     /// Enables or disables interpolation of generated remote video.
     ///
     /// Overrides the initial setting. During generation, enabling requests proportionally smaller return dimensions;

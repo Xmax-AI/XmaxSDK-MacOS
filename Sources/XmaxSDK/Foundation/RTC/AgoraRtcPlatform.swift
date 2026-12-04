@@ -9,7 +9,6 @@
 //
 
 @preconcurrency import AgoraRtcKit
-import CoreAudio
 import Foundation
 
 /// Adapts neutral engine operations to Agora calls.
@@ -41,12 +40,6 @@ final class AgoraRtcPlatform: RtcPlatform, AgoraRtcRoomPlatform, @unchecked Send
 
     /// The external audio track identifier.
     private(set) var audioTrackID: Int?
-
-    /// Retains the private device for as long as the RTC engine can use it.
-    private var playbackDevice: PrivateAudioPlaybackDevice?
-
-    /// The last playback gain sent to this engine.
-    private var playbackGain = 100
 
     /// Wraps an Agora engine with the SDK platform interface.
     ///
@@ -93,61 +86,6 @@ final class AgoraRtcPlatform: RtcPlatform, AgoraRtcRoomPlatform, @unchecked Send
     /// Destroys the process-wide shared Agora engine.
     static func destroyEngine() {
         AgoraRtcEngineKit.destroy()
-    }
-
-    /// Binds the engine to one exact device while muted and restores system-following on removal.
-    func setAudioPlaybackDevice(
-        _ deviceUID: String?,
-        gain: Int
-    ) throws {
-        try lock.withLock {
-            let playout = AgoraMediaDeviceType.audioPlayout
-            if playbackDevice?.sourceUID == deviceUID, let playbackDevice,
-                playbackDevice.matches(engine.getDeviceInfo(playout)?.deviceId)
-            {
-                try applyPlaybackGain(gain)
-                return
-            }
-            if deviceUID == nil, playbackDevice == nil, playbackGain == 100 { return }
-
-            try applyPlaybackGain(0)
-            guard let deviceUID else {
-                if let defaultUID = engine.getDefaultAudioDevice(playout)?.deviceId {
-                    try Self.checkResult(engine.setDevice(playout, deviceId: defaultUID), operation: "restorePlaybackDevice")
-                }
-                try Self.checkResult(engine.followSystemPlaybackDevice(true), operation: "followSystemPlaybackDevice")
-                playbackDevice = nil
-                try applyPlaybackGain(100)
-                return
-            }
-            let privateDevice: PrivateAudioPlaybackDevice
-            if let playbackDevice, playbackDevice.sourceUID == deviceUID {
-                privateDevice = playbackDevice
-            } else {
-                privateDevice = try PrivateAudioPlaybackDevice(sourceUID: deviceUID)
-                playbackDevice = privateDevice
-            }
-            guard let nativeID = engine.enumerateDevices(playout)?
-                .first(where: { privateDevice.matches($0.deviceId) })?.deviceId
-            else { throw RtcAudioPlaybackRouteError.awaitingDevice }
-            try Self.checkResult(engine.followSystemPlaybackDevice(false), operation: "pinPlaybackDevice")
-            let result = engine.setDevice(playout, deviceId: nativeID)
-            if result == -2 { throw RtcAudioPlaybackRouteError.awaitingDevice }
-            try Self.checkResult(result, operation: "setPlaybackDevice")
-            guard privateDevice.matches(engine.getDeviceInfo(playout)?.deviceId) else {
-                throw RtcAudioPlaybackRouteError.awaitingDevice
-            }
-            try applyPlaybackGain(gain)
-        }
-    }
-
-    /// Keeps the native mix silent until the requested device has been confirmed.
-    private func applyPlaybackGain(
-        _ gain: Int
-    ) throws {
-        guard gain != playbackGain else { return }
-        try Self.checkResult(engine.adjustPlaybackSignalVolume(gain), operation: "adjustPlaybackSignalVolume")
-        playbackGain = gain
     }
 
     /// Applies upstream video encoding configuration.
@@ -358,58 +296,5 @@ final class AgoraRtcPlatform: RtcPlatform, AgoraRtcRoomPlatform, @unchecked Send
             result,
             operation: "setVideoEncoderConfiguration"
         )
-    }
-}
-
-/// Exposes a single hidden writer to Agora only inside the calling process.
-private final class PrivateAudioPlaybackDevice {
-
-    let sourceUID: String
-    let uid = "ai.xmax.rtc-playback.\(UUID().uuidString)"
-    private let device: AudioDeviceID
-
-    init(
-        sourceUID: String
-    ) throws {
-        var source = sourceUID as CFString
-        var sourceDevice = kAudioObjectUnknown
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        let system = AudioObjectID(kAudioObjectSystemObject)
-        let lookup = withUnsafePointer(to: &source) {
-            AudioObjectGetPropertyData(system, &address, UInt32(MemoryLayout<CFString>.size), $0, &size, &sourceDevice)
-        }
-        guard lookup == noErr, sourceDevice != kAudioObjectUnknown else {
-            throw XmaxError(code: .rtcError, message: "Requested playback device is unavailable")
-        }
-        self.sourceUID = sourceUID
-        let description: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "Xmax RTC Output",
-            kAudioAggregateDeviceUIDKey: uid,
-            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: sourceUID]],
-            kAudioAggregateDeviceMainSubDeviceKey: sourceUID,
-            kAudioAggregateDeviceIsPrivateKey: true,
-        ]
-        var device = kAudioObjectUnknown
-        let status = AudioHardwareCreateAggregateDevice(description as CFDictionary, &device)
-        guard status == noErr, device != kAudioObjectUnknown else {
-            throw XmaxError(code: .rtcError, message: "Creating the private audio output failed: \(status)")
-        }
-        self.device = device
-    }
-
-    deinit {
-        AudioHardwareDestroyAggregateDevice(device)
-    }
-
-    /// Agora on macOS can identify a Core Audio device by its numeric object ID.
-    func matches(
-        _ nativeID: String?
-    ) -> Bool {
-        nativeID == String(device) || nativeID == uid
     }
 }

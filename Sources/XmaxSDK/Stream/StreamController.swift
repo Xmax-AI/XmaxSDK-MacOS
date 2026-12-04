@@ -286,16 +286,6 @@ final class StreamController: StreamControlling, RtcEventListener,
         }
     }
 
-    /// Applies the playback route without replacing any subscribed or published track.
-    func setAudioPlaybackDevice(
-        _ deviceUID: String?,
-        gain: Int
-    ) throws {
-        try operationLock.withLock {
-            try rtcManager.setAudioPlaybackDevice(deviceUID, gain: gain)
-        }
-    }
-
     /// Joins an RTC room and publishes local media.
     ///
     /// - Parameters:
