@@ -16,14 +16,12 @@ import XCTest
 final class XmaxStorageManagerTests: XCTestCase {
     func testUploadImageDelegatesDataAndConvertsProgressAndResult() async throws {
         let service = XmaxStorageServiceStub()
-        let manager = XmaxStorageManager(storageService: service)
+        let manager: any XmaxStorageManaging = XmaxStorageManager(storageService: service)
         let progressRecorder = XmaxStorageProgressRecorder()
         let data = Data("image".utf8)
 
         let result = try await manager.uploadImage(
             data,
-            fileName: "image.png",
-            contentType: "image/png",
             progress: progressRecorder.handler
         )
 
@@ -32,8 +30,8 @@ final class XmaxStorageManagerTests: XCTestCase {
             [
                 .uploadImage(
                     data: data,
-                    fileName: "image.png",
-                    contentType: "image/png",
+                    safetyCheck: false,
+                    compression: true,
                     hasProgress: true
                 )
             ]
@@ -54,29 +52,49 @@ final class XmaxStorageManagerTests: XCTestCase {
 
     func testUploadImageFileWithSafetyCheckUsesNativeURL() async throws {
         let service = XmaxStorageServiceStub()
-        let manager = XmaxStorageManager(storageService: service)
+        let manager: any XmaxStorageManaging = XmaxStorageManager(storageService: service)
         let fileURL = URL(fileURLWithPath: "/tmp/image.heic")
 
-        _ = try await manager.uploadImageWithSafetyCheck(
+        _ = try await manager.uploadImage(
             at: fileURL,
-            contentType: nil
+            safetyCheck: true,
+            compression: false
         )
 
         XCTAssertEqual(
             service.calls,
             [
-                .uploadImageFileWithSafetyCheck(
+                .uploadImageFile(
                     fileURL: fileURL,
-                    contentType: nil,
+                    safetyCheck: true,
+                    compression: false,
                     hasProgress: false
                 )
             ]
         )
     }
 
+    func testImageOptionsCanBeOmittedIndependentlyThroughThePublicProtocol() async throws {
+        let service = XmaxStorageServiceStub()
+        let manager: any XmaxStorageManaging = XmaxStorageManager(storageService: service)
+        let data = Data("image".utf8)
+        let url = URL(fileURLWithPath: "/tmp/image")
+        let progress = XmaxStorageProgressRecorder()
+
+        _ = try await manager.uploadImage(data)
+        _ = try await manager.uploadImage(at: url, progress: progress.handler)
+        _ = try await manager.uploadImage(data, safetyCheck: true, compression: false)
+
+        XCTAssertEqual(service.calls, [
+            .uploadImage(data: data, safetyCheck: false, compression: true, hasProgress: false),
+            .uploadImageFile(fileURL: url, safetyCheck: false, compression: true, hasProgress: true),
+            .uploadImage(data: data, safetyCheck: true, compression: false, hasProgress: false)
+        ])
+    }
+
     func testUploadVideoFileDelegatesOptionalContentType() async throws {
         let service = XmaxStorageServiceStub()
-        let manager = XmaxStorageManager(storageService: service)
+        let manager: any XmaxStorageManaging = XmaxStorageManager(storageService: service)
         let fileURL = URL(fileURLWithPath: "/tmp/video.mov")
 
         _ = try await manager.uploadVideo(
@@ -98,7 +116,7 @@ final class XmaxStorageManagerTests: XCTestCase {
 
     func testImageAndVideoDownloadsDelegateURLsAndConvertResults() async throws {
         let service = XmaxStorageServiceStub()
-        let manager = XmaxStorageManager(storageService: service)
+        let manager: any XmaxStorageManaging = XmaxStorageManager(storageService: service)
         let imageURL = URL(string: "https://example.com/image.png")!
         let videoURL = URL(string: "https://example.com/video.mp4")!
         let imageDestination = URL(fileURLWithPath: "/tmp/image.png")
@@ -143,7 +161,7 @@ final class XmaxStorageManagerTests: XCTestCase {
                 userInfo: [NSLocalizedDescriptionKey: "Unexpected failure"]
             )
         )
-        let manager = XmaxStorageManager(storageService: service)
+        let manager: any XmaxStorageManaging = XmaxStorageManager(storageService: service)
 
         do {
             _ = try await manager.uploadVideo(
@@ -165,28 +183,8 @@ final class XmaxStorageManagerTests: XCTestCase {
 }
 
 private enum XmaxStorageServiceCall: Equatable, Sendable {
-    case uploadImage(
-        data: Data,
-        fileName: String,
-        contentType: String,
-        hasProgress: Bool
-    )
-    case uploadImageFile(
-        fileURL: URL,
-        contentType: String?,
-        hasProgress: Bool
-    )
-    case uploadImageWithSafetyCheck(
-        data: Data,
-        fileName: String,
-        contentType: String,
-        hasProgress: Bool
-    )
-    case uploadImageFileWithSafetyCheck(
-        fileURL: URL,
-        contentType: String?,
-        hasProgress: Bool
-    )
+    case uploadImage(data: Data, safetyCheck: Bool, compression: Bool, hasProgress: Bool)
+    case uploadImageFile(fileURL: URL, safetyCheck: Bool, compression: Bool, hasProgress: Bool)
     case uploadVideo(
         data: Data,
         fileName: String,
@@ -226,64 +224,24 @@ private final class XmaxStorageServiceStub:
 
     func uploadImage(
         data: Data,
-        fileName: String,
-        contentType: String,
+        safetyCheck: Bool,
+        compression: Bool,
         progress: StorageProgressListener?
     ) async throws -> StoredFile {
         try uploadResult(
-            call: .uploadImage(
-                data: data,
-                fileName: fileName,
-                contentType: contentType,
-                hasProgress: progress != nil
-            ),
+            call: .uploadImage(data: data, safetyCheck: safetyCheck, compression: compression, hasProgress: progress != nil),
             progress: progress
         )
     }
 
     func uploadImageFile(
         fileURL: URL,
-        contentType: String?,
+        safetyCheck: Bool,
+        compression: Bool,
         progress: StorageProgressListener?
     ) async throws -> StoredFile {
         try uploadResult(
-            call: .uploadImageFile(
-                fileURL: fileURL,
-                contentType: contentType,
-                hasProgress: progress != nil
-            ),
-            progress: progress
-        )
-    }
-
-    func uploadImageWithSafetyCheck(
-        data: Data,
-        fileName: String,
-        contentType: String,
-        progress: StorageProgressListener?
-    ) async throws -> StoredFile {
-        try uploadResult(
-            call: .uploadImageWithSafetyCheck(
-                data: data,
-                fileName: fileName,
-                contentType: contentType,
-                hasProgress: progress != nil
-            ),
-            progress: progress
-        )
-    }
-
-    func uploadImageFileWithSafetyCheck(
-        fileURL: URL,
-        contentType: String?,
-        progress: StorageProgressListener?
-    ) async throws -> StoredFile {
-        try uploadResult(
-            call: .uploadImageFileWithSafetyCheck(
-                fileURL: fileURL,
-                contentType: contentType,
-                hasProgress: progress != nil
-            ),
+            call: .uploadImageFile(fileURL: fileURL, safetyCheck: safetyCheck, compression: compression, hasProgress: progress != nil),
             progress: progress
         )
     }

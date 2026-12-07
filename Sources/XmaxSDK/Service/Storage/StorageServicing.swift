@@ -10,74 +10,46 @@
 
 import Foundation
 
-/// Defines image and video upload and download, and image safety checking.
+/// Defines media uploads to Xmax object storage and downloads to local files.
 protocol StorageServicing: Sendable {
 
-    /// Uploads image data.
+    /// Uploads an image to Xmax object storage and returns its download URL and metadata.
     ///
     /// - Parameters:
     ///   - data: The encoded image file data.
-    ///   - fileName: The filename including extension, used to construct object paths.
-    ///   - contentType: The file MIME type.
-    ///   - progress: The transferred and total byte count callback; `nil` disables progress reporting.
+    ///   - safetyCheck: Checks the uploaded image before returning; defaults to false.
+    ///   - compression: Encodes JPEG at quality 90 with at most 2,073,600 pixels; defaults to true.
+    ///     Corrects orientation, preserves aspect ratio without upscaling, and fills transparency with white.
+    ///     When false, preserves the original bytes and detects the format from the image header.
+    ///   - progress: The transfer progress callback; nil disables reporting.
     ///
-    /// - Returns: The upload result with access URL, object path, and ETag when available.
+    /// - Returns: The uploaded URL, object key, and entity tag when available.
     ///
-    /// - Throws: An error on invalid input, credential retrieval failure, or upload failure.
+    /// - Throws: An error on invalid images, processing or transfer failure, or a failed safety check.
     func uploadImage(
         data: Data,
-        fileName: String,
-        contentType: String,
+        safetyCheck: Bool,
+        compression: Bool,
         progress: StorageProgressListener?
     ) async throws -> StoredFile
 
-    /// Uploads a local image file.
+    /// Uploads a local image to Xmax object storage and returns its download URL and metadata.
     ///
     /// - Parameters:
     ///   - fileURL: The readable local image file URL.
-    ///   - contentType: The file MIME type; inferred from the filename when `nil`.
-    ///   - progress: The transferred and total byte count callback; `nil` disables progress reporting.
+    ///   - safetyCheck: Checks the uploaded image before returning; defaults to false.
+    ///   - compression: Encodes JPEG at quality 90 with at most 2,073,600 pixels; defaults to true.
+    ///     Corrects orientation, preserves aspect ratio without upscaling, and fills transparency with white.
+    ///     When false, preserves the original bytes and detects the format from the image header.
+    ///   - progress: The transfer progress callback; nil disables reporting.
     ///
-    /// - Returns: The upload result with access URL, object path, and ETag when available.
+    /// - Returns: The uploaded URL, object key, and entity tag when available.
     ///
-    /// - Throws: An error on invalid files, credential retrieval failure, or upload failure.
+    /// - Throws: An error on invalid images, processing or transfer failure, or a failed safety check.
     func uploadImageFile(
         fileURL: URL,
-        contentType: String?,
-        progress: StorageProgressListener?
-    ) async throws -> StoredFile
-
-    /// Uploads image data and passes content safety checks.
-    ///
-    /// - Parameters:
-    ///   - data: The encoded image file data.
-    ///   - fileName: The filename including extension, used to construct object paths.
-    ///   - contentType: The file MIME type.
-    ///   - progress: The transferred and total byte count callback; `nil` disables progress reporting.
-    ///
-    /// - Returns: The upload result with access URL, object path, and ETag when available.
-    ///
-    /// - Throws: An error on invalid input, credential retrieval or upload failure, or safety check failure.
-    func uploadImageWithSafetyCheck(
-        data: Data,
-        fileName: String,
-        contentType: String,
-        progress: StorageProgressListener?
-    ) async throws -> StoredFile
-
-    /// Uploads a local image file and passes content safety checks.
-    ///
-    /// - Parameters:
-    ///   - fileURL: The readable local image file URL.
-    ///   - contentType: The file MIME type; inferred from the filename when `nil`.
-    ///   - progress: The transferred and total byte count callback; `nil` disables progress reporting.
-    ///
-    /// - Returns: The upload result with access URL, object path, and ETag when available.
-    ///
-    /// - Throws: An error on invalid files, credential retrieval or upload failure, or safety check failure.
-    func uploadImageFileWithSafetyCheck(
-        fileURL: URL,
-        contentType: String?,
+        safetyCheck: Bool,
+        compression: Bool,
         progress: StorageProgressListener?
     ) async throws -> StoredFile
 
@@ -85,7 +57,7 @@ protocol StorageServicing: Sendable {
     ///
     /// - Parameters:
     ///   - data: The encoded video file data.
-    ///   - fileName: The filename including extension, used to construct object paths.
+    ///   - fileName: The source filename; it is not included in the object key.
     ///   - contentType: The file MIME type.
     ///   - progress: The transferred and total byte count callback; `nil` disables progress reporting.
     ///

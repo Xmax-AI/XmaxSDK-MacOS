@@ -80,16 +80,20 @@ final class RealtimeSessionController: ObservableObject {
     private var beautyDebounce: Task<Void, Never>?
     private var beautyApplication: Task<Void, Never>?
     private let makeManager: (XmaxClient, RealtimeConfiguration) -> any XmaxRealtimeManaging
-    private let uploadImage: (XmaxClient, Data, String, XmaxStorageProgressHandler?) async throws -> URL
+    private let uploadImage: (XmaxClient, Data, XmaxStorageProgressHandler?) async throws -> URL
 
     init(
         makeManager: @escaping (XmaxClient, RealtimeConfiguration) -> any XmaxRealtimeManaging = {
             $0.createRealtimeManager(options: $1)
         },
-        uploadImage: @escaping (XmaxClient, Data, String, XmaxStorageProgressHandler?) async throws -> URL = {
-            client, data, name, progress in
+        uploadImage: @escaping (XmaxClient, Data, XmaxStorageProgressHandler?) async throws -> URL = {
+            client, data, progress in
             let storage = try client.createStorageManager()
-            return try await storage.uploadImage(data, fileName: name, contentType: "image/jpeg", progress: progress).url
+            return try await storage.uploadImage(
+                data,
+                compression: false,
+                progress: progress
+            ).url
         }
     ) {
         self.makeManager = makeManager
@@ -277,7 +281,7 @@ final class RealtimeSessionController: ObservableObject {
         do {
             let jpeg = try await Task.detached { try Self.jpegData(data) }.value
             let uploadedURL = try await uploadImage(
-                client, jpeg, (reference.name as NSString).deletingPathExtension + ".jpg"
+                client, jpeg
             ) { [weak self] progress in
                 let fraction = progress.fractionCompleted
                 Task { @MainActor in

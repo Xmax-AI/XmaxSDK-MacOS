@@ -12,7 +12,7 @@ import AVFoundation
 import Foundation
 import ImageIO
 
-/// Coordinates image and video uploads, downloads, temporary credentials, and image safety checks.
+/// Coordinates media uploads to Xmax object storage and downloads to local files.
 final class StorageService: StorageServicing, Sendable {
 
     /// The credentials and safety-check API service.
@@ -48,108 +48,60 @@ final class StorageService: StorageServicing, Sendable {
         self.identifierGenerator = identifierGenerator
     }
 
-    /// Uploads image data.
+    /// Uploads an image to Xmax object storage and returns its download URL and metadata.
     ///
     /// - Parameters:
     ///   - data: The encoded image file data.
-    ///   - fileName: The filename including extension, used to construct object paths.
-    ///   - contentType: The file MIME type.
-    ///   - progress: The transferred and total byte count callback; `nil` disables progress reporting.
+    ///   - safetyCheck: Checks the uploaded image before returning; defaults to false.
+    ///   - compression: Encodes JPEG at quality 90 with at most 2,073,600 pixels; defaults to true.
+    ///     Corrects orientation, preserves aspect ratio without upscaling, and fills transparency with white.
+    ///     When false, preserves the original bytes and detects the format from the image header.
+    ///   - progress: The transfer progress callback; nil disables reporting.
     ///
-    /// - Returns: The upload result with access URL, object path, and ETag when available.
+    /// - Returns: The uploaded URL, object key, and entity tag when available.
     ///
-    /// - Throws: An error on invalid input, credential retrieval failure, or upload failure.
+    /// - Throws: An error on invalid images, processing or transfer failure, or a failed safety check.
     func uploadImage(
         data: Data,
-        fileName: String,
-        contentType: String,
+        safetyCheck: Bool = false,
+        compression: Bool = true,
         progress: StorageProgressListener? = nil
     ) async throws -> StoredFile {
         try await upload(
             source: .data(data),
-            fileName: fileName,
-            contentType: contentType,
+            contentType: "",
             mediaType: .image,
-            checksSafety: false,
+            checksSafety: safetyCheck,
+            compression: compression,
             progress: progress
         )
     }
 
-    /// Uploads a local image file.
+    /// Uploads a local image to Xmax object storage and returns its download URL and metadata.
     ///
     /// - Parameters:
     ///   - fileURL: The readable local image file URL.
-    ///   - contentType: The file MIME type; inferred from the filename when `nil`.
-    ///   - progress: The transferred and total byte count callback; `nil` disables progress reporting.
+    ///   - safetyCheck: Checks the uploaded image before returning; defaults to false.
+    ///   - compression: Encodes JPEG at quality 90 with at most 2,073,600 pixels; defaults to true.
+    ///     Corrects orientation, preserves aspect ratio without upscaling, and fills transparency with white.
+    ///     When false, preserves the original bytes and detects the format from the image header.
+    ///   - progress: The transfer progress callback; nil disables reporting.
     ///
-    /// - Returns: The upload result with access URL, object path, and ETag when available.
+    /// - Returns: The uploaded URL, object key, and entity tag when available.
     ///
-    /// - Throws: An error on invalid files, credential retrieval failure, or upload failure.
+    /// - Throws: An error on invalid images, processing or transfer failure, or a failed safety check.
     func uploadImageFile(
         fileURL: URL,
-        contentType: String? = nil,
-        progress: StorageProgressListener? = nil
-    ) async throws -> StoredFile {
-        let fileName = fileURL.lastPathComponent
-        return try await upload(
-            source: .file(fileURL),
-            fileName: fileName,
-            contentType: contentType ?? inferImageContentType(fileName),
-            mediaType: .image,
-            checksSafety: false,
-            progress: progress
-        )
-    }
-
-    /// Uploads image data and passes content safety checks.
-    ///
-    /// - Parameters:
-    ///   - data: The encoded image file data.
-    ///   - fileName: The filename including extension, used to construct object paths.
-    ///   - contentType: The file MIME type.
-    ///   - progress: The transferred and total byte count callback; `nil` disables progress reporting.
-    ///
-    /// - Returns: The upload result with access URL, object path, and ETag when available.
-    ///
-    /// - Throws: An error on invalid input, credential retrieval or upload failure, or safety check failure.
-    func uploadImageWithSafetyCheck(
-        data: Data,
-        fileName: String,
-        contentType: String,
+        safetyCheck: Bool = false,
+        compression: Bool = true,
         progress: StorageProgressListener? = nil
     ) async throws -> StoredFile {
         try await upload(
-            source: .data(data),
-            fileName: fileName,
-            contentType: contentType,
-            mediaType: .image,
-            checksSafety: true,
-            progress: progress
-        )
-    }
-
-    /// Uploads a local image file and passes content safety checks.
-    ///
-    /// - Parameters:
-    ///   - fileURL: The readable local image file URL.
-    ///   - contentType: The file MIME type; inferred from the filename when `nil`.
-    ///   - progress: The transferred and total byte count callback; `nil` disables progress reporting.
-    ///
-    /// - Returns: The upload result with access URL, object path, and ETag when available.
-    ///
-    /// - Throws: An error on invalid files, credential retrieval or upload failure, or safety check failure.
-    func uploadImageFileWithSafetyCheck(
-        fileURL: URL,
-        contentType: String? = nil,
-        progress: StorageProgressListener? = nil
-    ) async throws -> StoredFile {
-        let fileName = fileURL.lastPathComponent
-        return try await upload(
             source: .file(fileURL),
-            fileName: fileName,
-            contentType: contentType ?? inferImageContentType(fileName),
+            contentType: "",
             mediaType: .image,
-            checksSafety: true,
+            checksSafety: safetyCheck,
+            compression: compression,
             progress: progress
         )
     }
@@ -158,7 +110,7 @@ final class StorageService: StorageServicing, Sendable {
     ///
     /// - Parameters:
     ///   - data: The encoded video file data.
-    ///   - fileName: The filename including extension, used to construct object paths.
+    ///   - fileName: The source filename; it is not included in the object key.
     ///   - contentType: The file MIME type.
     ///   - progress: The transferred and total byte count callback; `nil` disables progress reporting.
     ///
@@ -199,7 +151,6 @@ final class StorageService: StorageServicing, Sendable {
         let fileName = fileURL.lastPathComponent
         return try await upload(
             source: .file(fileURL),
-            fileName: fileName,
             contentType: contentType ?? inferVideoContentType(fileName),
             mediaType: .video,
             checksSafety: false,
@@ -430,10 +381,11 @@ private extension StorageService {
     ///
     /// - Parameters:
     ///   - source: The data or local file to upload.
-    ///   - fileName: The original filename used to generate the object path.
+    ///   - fileName: The required source name for video data; never included in the object key.
     ///   - contentType: The uploaded file MIME type.
     ///   - mediaType: The media type used for content validation and dimension reading.
     ///   - checksSafety: Whether to check image safety after upload.
+    ///   - compression: Whether to encode image sources as compressed JPEG.
     ///   - progress: The byte progress callback; `nil` disables reporting.
     ///
     /// - Returns: The remote file information after upload and required safety checks succeed.
@@ -442,20 +394,37 @@ private extension StorageService {
     ///   cancellation.
     func upload(
         source: StorageUploadSource,
-        fileName: String,
+        fileName: String? = nil,
         contentType: String,
         mediaType: StorageMediaType,
         checksSafety: Bool,
+        compression: Bool = false,
         progress: StorageProgressListener?
     ) async throws -> StoredFile {
         let startedAt = Date()
         do {
-            let safeName = try validateUpload(
-                source: source,
-                fileName: fileName,
-                contentType: contentType,
+            try Task.checkCancellation()
+            try validateSource(
+                source,
                 mediaType: mediaType
             )
+            let source = mediaType == .image && compression
+                ? .data(try UploadImage.jpeg(from: source)) : source
+            var contentType = contentType
+            if mediaType == .image {
+                contentType = compression ? "image/jpeg" : try UploadImage.contentType(of: source)
+            }
+            try validateContentType(
+                contentType,
+                mediaType: mediaType
+            )
+            if let fileName, fileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw XmaxError(
+                    code: .invalidConfiguration,
+                    message: "\(mediaType.displayName) file name cannot be empty"
+                )
+            }
+            try Task.checkCancellation()
             let byteCount = try sourceByteCount(source)
             let resolution = await readResolution(
                 source: source,
@@ -470,10 +439,7 @@ private extension StorageService {
             )
 
             let temporary = try await fetchStorageConfiguration()
-            let objectKey = makeObjectKey(
-                prefix: temporary.prefix,
-                fileName: safeName
-            )
+            let objectKey = makeObjectKey(prefix: temporary.prefix)
             let stored = try await storageManager.upload(
                 source: source,
                 objectKey: objectKey,
@@ -612,23 +578,11 @@ private extension StorageService {
         return checkedURL
     }
 
-    /// Checks upload source and media type and creates a safe filename.
-    ///
-    /// - Parameters:
-    ///   - source: The data or local file to upload.
-    ///   - fileName: The filename to normalize.
-    ///   - contentType: The MIME type that must match the media type.
-    ///   - mediaType: The permitted media type for this upload.
-    ///
-    /// - Returns: The safe filename used in object paths.
-    ///
-    /// - Throws: An error on empty or invalid source, MIME mismatch, or filename without valid characters.
-    func validateUpload(
-        source: StorageUploadSource,
-        fileName: String,
-        contentType: String,
+    /// Rejects empty data and URLs that do not reference local files.
+    func validateSource(
+        _ source: StorageUploadSource,
         mediaType: StorageMediaType
-    ) throws -> String {
+    ) throws {
         switch source {
         case .data(let data):
             guard !data.isEmpty else {
@@ -648,30 +602,24 @@ private extension StorageService {
             else {
                 throw XmaxError(
                     code: .invalidConfiguration,
-                    message: "\(mediaType.displayName) file URL must reference " + "an existing file"
+                    message: "\(mediaType.displayName) file URL must reference an existing file"
                 )
             }
         }
+    }
 
-        let normalizedContentType =
-            contentType
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
+    /// Requires a MIME type matching the requested media category.
+    func validateContentType(
+        _ contentType: String,
+        mediaType: StorageMediaType
+    ) throws {
+        let normalizedContentType = contentType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard normalizedContentType.hasPrefix("\(mediaType.rawValue)/") else {
             throw XmaxError(
                 code: .invalidConfiguration,
-                message: "\(mediaType.displayName) content type must begin " + "with \(mediaType.rawValue)/"
+                message: "\(mediaType.displayName) content type must begin with \(mediaType.rawValue)/"
             )
         }
-
-        let safeName = sanitizeFileName(fileName)
-        guard !safeName.isEmpty else {
-            throw XmaxError(
-                code: .invalidConfiguration,
-                message: "\(mediaType.displayName) file name cannot be empty"
-            )
-        }
-        return safeName
     }
 
     /// Validates the remote download URL and local destination.
@@ -697,37 +645,6 @@ private extension StorageService {
                 message: "Download destination URL must be a file URL"
             )
         }
-    }
-
-    /// Infers image MIME type from its extension.
-    ///
-    /// - Parameter fileName: The filename including an image extension.
-    ///
-    /// - Returns: The image MIME type for the extension.
-    ///
-    /// - Throws: A configuration error for unsupported extensions.
-    func inferImageContentType(
-        _ fileName: String
-    ) throws -> String {
-        try inferContentType(
-            fileName: fileName,
-            types: [
-                "jpg": "image/jpeg",
-                "jpeg": "image/jpeg",
-                "jpe": "image/jpeg",
-                "png": "image/png",
-                "gif": "image/gif",
-                "webp": "image/webp",
-                "heic": "image/heic",
-                "heif": "image/heif",
-                "bmp": "image/bmp",
-                "svg": "image/svg+xml",
-                "tif": "image/tiff",
-                "tiff": "image/tiff",
-                "avif": "image/avif"
-            ],
-            mediaType: "image"
-        )
     }
 
     /// Infers video MIME type from its extension.
@@ -784,48 +701,12 @@ private extension StorageService {
         return contentType
     }
 
-    /// Replaces unsupported filename characters with underscores and trims boundary separators.
-    ///
-    /// - Parameter value: The original filename to normalize.
-    ///
-    /// - Returns: A filename containing only letters, digits, and permitted separators; empty without valid characters.
-    func sanitizeFileName(
-        _ value: String
-    ) -> String {
-        var allowed = CharacterSet.alphanumerics
-        allowed.formUnion(CharacterSet(charactersIn: "._-"))
-        let components =
-            value
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .components(separatedBy: allowed.inverted)
-        var result = components.joined(separator: "_")
-        while result.contains("__") {
-            result = result.replacingOccurrences(
-                of: "__",
-                with: "_"
-            )
-        }
-        return result.trimmingCharacters(
-            in: CharacterSet(charactersIn: "._-")
-        )
-    }
-
-    /// Combines server prefix, millisecond timestamp, random identifier, and filename into an object path.
-    ///
-    /// - Parameters:
-    ///   - prefix: The writable object path prefix allowed by the server.
-    ///   - fileName: The validated safe filename.
-    ///
-    /// - Returns: The complete object path for this upload.
+    /// Creates an object path from the server prefix, millisecond timestamp, and UUID.
     func makeObjectKey(
-        prefix: String,
-        fileName: String
+        prefix: String
     ) -> String {
-        let milliseconds = Int64(
-            dateGenerator().timeIntervalSince1970 * 1_000
-        )
-        let identifier = identifierGenerator().lowercased()
-        return "\(prefix)\(milliseconds)_\(identifier)_\(fileName)"
+        let milliseconds = Int64(dateGenerator().timeIntervalSince1970 * 1_000)
+        return "\(prefix)\(milliseconds)_\(identifierGenerator().lowercased())"
     }
 
     /// Reads the upload source byte count.

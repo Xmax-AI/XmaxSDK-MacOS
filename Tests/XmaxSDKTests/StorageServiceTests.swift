@@ -14,48 +14,79 @@ import XCTest
 @testable import XmaxSDK
 
 final class StorageServiceTests: XCTestCase {
-    func testUploadImageFetchesCredentialAndBuildsSanitizedObjectKey() async throws {
-        let apiService = StorageApiServiceStub(
-            responses: [.success(Self.storageCredentialPayload())]
-        )
+    func testUploadImageFetchesCredentialsAndDetectsMIMEWithoutAFileName() async throws {
+        let apiService = StorageApiServiceStub(responses: [.success(Self.storageCredentialPayload())])
         let storageManager = StorageManagerStub()
-        let service = makeService(
-            apiService: apiService,
-            storageManager: storageManager
-        )
+        let service = makeService(apiService: apiService, storageManager: storageManager)
+        let data = try UploadImageFixtures.image()
 
-        let result = try await service.uploadImage(
-            data: Data("image-data".utf8),
-            fileName: " .示例 图_.png ",
-            contentType: " image/png "
-        )
+        let result = try await service.uploadImage(data: data, compression: false)
 
-        XCTAssertEqual(
-            apiService.requests,
-            [StorageApiRequest(method: .get, path: "/cos/sts", body: nil)]
-        )
+        XCTAssertEqual(apiService.requests, [StorageApiRequest(method: .get, path: "/cos/sts", body: nil)])
         let upload = try XCTUnwrap(storageManager.uploads.first)
-        XCTAssertEqual(upload.source, .data(Data("image-data".utf8)))
-        XCTAssertEqual(
-            upload.objectKey,
-            "uploads/1700000000000_fixed-id_示例_图_.png"
-        )
+        XCTAssertEqual(upload.source, .data(data))
+        XCTAssertEqual(upload.objectKey, "uploads/1700000000000_fixed-id")
         XCTAssertEqual(upload.contentType, "image/png")
-        XCTAssertEqual(
-            upload.configuration,
-            StorageConfiguration(
-                bucket: "bucket-1250000000",
-                region: "ap-shanghai",
-                endpoint: "",
-                credential: StorageCredential(
-                    accessKeyID: "access-key",
-                    secretAccessKey: "secret-key",
-                    sessionToken: "session-token"
-                )
-            )
-        )
+        XCTAssertEqual(upload.configuration.bucket, "bucket-1250000000")
+        XCTAssertEqual(upload.configuration.credential.accessKeyID, "access-key")
         XCTAssertEqual(result.objectKey, upload.objectKey)
         XCTAssertEqual(result.etag, "etag")
+    }
+
+    func testOriginalBytesAndFileStreamsArePreservedWithOrWithoutSafetyChecks() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // A misleading extension must not override the encoded format or reach COS.
+        let fileURL = directory.appendingPathComponent("用户照片 #100%?📷.JPEG")
+        let data = try UploadImageFixtures.image()
+        try data.write(to: fileURL)
+
+        for variant in 0..<4 {
+            let safetyCheck = variant >= 2
+            var responses: [Result<Data, XmaxError>] = [.success(Self.storageCredentialPayload())]
+            if safetyCheck {
+                responses.append(.success(Data(#"{"safe":true,"url":"https://safe.example.com/image"}"#.utf8)))
+            }
+            let apiService = StorageApiServiceStub(responses: responses)
+            let storageManager = StorageManagerStub()
+            let service = makeService(apiService: apiService, storageManager: storageManager)
+            let result: StoredFile
+            if variant.isMultiple(of: 2) {
+                result = try await service.uploadImage(data: data, safetyCheck: safetyCheck, compression: false)
+            } else {
+                result = try await service.uploadImageFile(fileURL: fileURL, safetyCheck: safetyCheck, compression: false)
+            }
+            let upload = try XCTUnwrap(storageManager.uploads.first)
+            XCTAssertEqual(upload.objectKey, "uploads/1700000000000_fixed-id")
+            XCTAssertEqual(upload.contentType, "image/png")
+            XCTAssertEqual(result.objectKey, upload.objectKey)
+            XCTAssertEqual(upload.source, variant.isMultiple(of: 2) ? .data(data) : .file(fileURL))
+            XCTAssertEqual(apiService.requests.count, safetyCheck ? 2 : 1)
+        }
+    }
+
+    func testDefaultCompressionUploadsJPEGForDataAndExtensionlessFiles() async throws {
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let data = try UploadImageFixtures.image()
+        try data.write(to: fileURL)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        for source in [StorageUploadSource.data(data), .file(fileURL)] {
+            let apiService = StorageApiServiceStub(responses: [.success(Self.storageCredentialPayload())])
+            let storageManager = StorageManagerStub()
+            let service = makeService(apiService: apiService, storageManager: storageManager)
+            switch source {
+            case .data(let data): _ = try await service.uploadImage(data: data)
+            case .file(let url): _ = try await service.uploadImageFile(fileURL: url)
+            }
+            let upload = try XCTUnwrap(storageManager.uploads.first)
+            guard case .data(let jpeg) = upload.source else { return XCTFail("Expected compressed bytes") }
+            XCTAssertEqual(upload.contentType, "image/jpeg")
+            XCTAssertEqual(try UploadImage.contentType(of: .data(jpeg)), "image/jpeg")
+            XCTAssertNotEqual(jpeg, data)
+            XCTAssertEqual(upload.objectKey, "uploads/1700000000000_fixed-id")
+            XCTAssertEqual(apiService.requests.count, 1)
+        }
     }
 
     func testUploadImageSafetyCheckUsesCheckedURL() async throws {
@@ -75,10 +106,9 @@ final class StorageServiceTests: XCTestCase {
             storageManager: storageManager
         )
 
-        let result = try await service.uploadImageWithSafetyCheck(
-            data: Data("image-data".utf8),
-            fileName: "image.png",
-            contentType: "image/png"
+        let result = try await service.uploadImage(
+            data: UploadImageFixtures.image(),
+            safetyCheck: true
         )
 
         XCTAssertEqual(
@@ -109,10 +139,9 @@ final class StorageServiceTests: XCTestCase {
         )
 
         do {
-            _ = try await service.uploadImageWithSafetyCheck(
-                data: Data("image-data".utf8),
-                fileName: "image.png",
-                contentType: "image/png"
+            _ = try await service.uploadImage(
+                data: UploadImageFixtures.image(),
+                safetyCheck: true
             )
             XCTFail("Expected unsafe image to fail")
         } catch {
@@ -189,6 +218,20 @@ final class StorageServiceTests: XCTestCase {
         let upload = try XCTUnwrap(storageManager.uploads.first)
         XCTAssertEqual(upload.source, .file(fileURL))
         XCTAssertEqual(upload.contentType, "video/quicktime")
+        XCTAssertEqual(upload.objectKey, "uploads/1700000000000_fixed-id")
+    }
+
+    func testUploadVideoDataOmitsTheOriginalFileName() async throws {
+        let service = makeService(
+            apiService: StorageApiServiceStub(responses: [.success(Self.storageCredentialPayload())]),
+            storageManager: StorageManagerStub()
+        )
+        let result = try await service.uploadVideo(
+            data: Data("video-data".utf8),
+            fileName: "客户视频 #100%?📹.MP4",
+            contentType: "video/mp4"
+        )
+        XCTAssertEqual(result.objectKey, "uploads/1700000000000_fixed-id")
     }
 
     func testUploadValidatesInputBeforeRequestingCredential() async {
@@ -201,9 +244,7 @@ final class StorageServiceTests: XCTestCase {
 
         do {
             _ = try await service.uploadImage(
-                data: Data(),
-                fileName: "image.png",
-                contentType: "image/png"
+                data: Data()
             )
             XCTFail("Expected empty image data to fail")
         } catch {
@@ -219,7 +260,7 @@ final class StorageServiceTests: XCTestCase {
         }
     }
 
-    func testUploadFileRejectsUnknownExtensionBeforeCredentialRequest() async throws {
+    func testUploadFileRejectsUnknownFormatBeforeCredentialRequest() async throws {
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension("unknown")
@@ -232,18 +273,73 @@ final class StorageServiceTests: XCTestCase {
         )
 
         do {
-            _ = try await service.uploadImageFile(fileURL: fileURL)
-            XCTFail("Expected content type inference to fail")
+            _ = try await service.uploadImageFile(fileURL: fileURL, compression: false)
+            XCTFail("Expected format detection to fail")
         } catch {
             XCTAssertEqual(
                 error as? XmaxError,
                 XmaxError(
-                    code: .invalidConfiguration,
-                    message: "Unable to infer image content type from file extension"
+                    code: .mediaError,
+                    message: "Unrecognized image format"
                 )
             )
             XCTAssertTrue(apiService.requests.isEmpty)
         }
+    }
+
+    func testInvalidImageDataFailsBeforeAnyNetworkRequest() async {
+        for compression in [false, true] {
+            let apiService = StorageApiServiceStub(responses: [])
+            let storageManager = StorageManagerStub()
+            let service = makeService(apiService: apiService, storageManager: storageManager)
+            do {
+                _ = try await service.uploadImage(data: Data("invalid".utf8), compression: compression)
+                XCTFail("Expected invalid image to fail")
+            } catch {
+                XCTAssertEqual((error as? XmaxError)?.code, .mediaError)
+            }
+            XCTAssertTrue(apiService.requests.isEmpty)
+            XCTAssertTrue(storageManager.uploads.isEmpty)
+        }
+    }
+
+    func testInvalidFileURLsFailBeforeAnyNetworkRequest() async {
+        for url in [
+            URL(string: "https://example.com/image.png")!,
+            FileManager.default.temporaryDirectory,
+            FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        ] {
+            let apiService = StorageApiServiceStub(responses: [])
+            let storageManager = StorageManagerStub()
+            let service = makeService(apiService: apiService, storageManager: storageManager)
+            do {
+                _ = try await service.uploadImageFile(fileURL: url)
+                XCTFail("Expected invalid file to fail")
+            } catch {
+                XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
+            }
+            XCTAssertTrue(apiService.requests.isEmpty)
+            XCTAssertTrue(storageManager.uploads.isEmpty)
+        }
+    }
+
+    func testCancelledUploadDoesNotProcessImageOrRequestCredentials() async {
+        let apiService = StorageApiServiceStub(responses: [])
+        let storageManager = StorageManagerStub()
+        let service = makeService(apiService: apiService, storageManager: storageManager)
+        let operation = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                _ = try await service.uploadImage(data: Data("invalid".utf8))
+                return nil as XmaxErrorCode?
+            } catch {
+                return (error as? XmaxError)?.code
+            }
+        }
+        let code = await operation.value
+        XCTAssertEqual(code, .cancelled)
+        XCTAssertTrue(apiService.requests.isEmpty)
+        XCTAssertTrue(storageManager.uploads.isEmpty)
     }
 
     func testDownloadDelegatesValidatedURLsAndProgress() async throws {

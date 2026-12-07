@@ -10,74 +10,52 @@
 
 import Foundation
 
-/// Defines public file upload and download capabilities.
+/// Provides media uploads to Xmax object storage and downloads to local files.
 public protocol XmaxStorageManaging: Sendable {
 
-    /// Uploads image data.
+    /// Uploads an image to Xmax object storage and returns its download URL and metadata.
+    ///
+    /// Upload reference images in advance and pass the returned URL to
+    /// `RealtimeContext.referencePath` to avoid waiting for uploads when starting generation.
     ///
     /// - Parameters:
     ///   - data: The encoded image file data.
-    ///   - fileName: The filename including extension, used to construct the storage object name.
-    ///   - contentType: The file MIME type, such as image/jpeg.
-    ///   - progress: The transfer progress callback; nil disables progress reporting.
+    ///   - safetyCheck: Checks the uploaded image before returning; defaults to false.
+    ///   - compression: Encodes JPEG at quality 90 with at most 2,073,600 pixels; defaults to true.
+    ///     Corrects orientation, preserves aspect ratio without upscaling, and fills transparency with white.
+    ///     When false, preserves the original bytes and detects the format from the image header.
+    ///   - progress: The transfer progress callback; nil disables reporting.
     ///
-    /// - Returns: The uploaded file URL, object identifier, and entity tag when available.
+    /// - Returns: The uploaded URL, object key, and entity tag when available.
     ///
-    /// - Throws: An error on invalid input, credential retrieval failure, or upload failure.
+    /// - Throws: An error on invalid images, processing or transfer failure, or a failed safety check.
     func uploadImage(
         _ data: Data,
-        fileName: String,
-        contentType: String,
+        safetyCheck: Bool,
+        compression: Bool,
         progress: XmaxStorageProgressHandler?
     ) async throws -> XmaxUploadedFile
 
-    /// Uploads a local image file.
+    /// Uploads a local image to Xmax object storage and returns its download URL and metadata.
+    ///
+    /// Upload reference images in advance and pass the returned URL to
+    /// `RealtimeContext.referencePath` to avoid waiting for uploads when starting generation.
     ///
     /// - Parameters:
     ///   - fileURL: The readable local image file URL.
-    ///   - contentType: The file MIME type; inferred from the filename when nil.
-    ///   - progress: The transfer progress callback; nil disables progress reporting.
+    ///   - safetyCheck: Checks the uploaded image before returning; defaults to false.
+    ///   - compression: Encodes JPEG at quality 90 with at most 2,073,600 pixels; defaults to true.
+    ///     Corrects orientation, preserves aspect ratio without upscaling, and fills transparency with white.
+    ///     When false, preserves the original bytes and detects the format from the image header.
+    ///   - progress: The transfer progress callback; nil disables reporting.
     ///
-    /// - Returns: The uploaded file URL, object identifier, and entity tag when available.
+    /// - Returns: The uploaded URL, object key, and entity tag when available.
     ///
-    /// - Throws: An error on invalid input, credential retrieval failure, or upload failure.
+    /// - Throws: An error on invalid images, processing or transfer failure, or a failed safety check.
     func uploadImage(
         at fileURL: URL,
-        contentType: String?,
-        progress: XmaxStorageProgressHandler?
-    ) async throws -> XmaxUploadedFile
-
-    /// Uploads image data and returns after content safety checks pass.
-    ///
-    /// - Parameters:
-    ///   - data: The encoded image file data.
-    ///   - fileName: The filename including extension, used to construct the storage object name.
-    ///   - contentType: The file MIME type, such as image/jpeg.
-    ///   - progress: The transfer progress callback; nil disables progress reporting.
-    ///
-    /// - Returns: The uploaded file URL, object identifier, and entity tag when available.
-    ///
-    /// - Throws: An error on invalid input, credential or upload failure, or failed content safety checks.
-    func uploadImageWithSafetyCheck(
-        _ data: Data,
-        fileName: String,
-        contentType: String,
-        progress: XmaxStorageProgressHandler?
-    ) async throws -> XmaxUploadedFile
-
-    /// Uploads a local image file and returns after content safety checks pass.
-    ///
-    /// - Parameters:
-    ///   - fileURL: The readable local image file URL.
-    ///   - contentType: The file MIME type; inferred from the filename when nil.
-    ///   - progress: The transfer progress callback; nil disables progress reporting.
-    ///
-    /// - Returns: The uploaded file URL, object identifier, and entity tag when available.
-    ///
-    /// - Throws: An error on invalid input, credential or upload failure, or failed content safety checks.
-    func uploadImageWithSafetyCheck(
-        at fileURL: URL,
-        contentType: String?,
+        safetyCheck: Bool,
+        compression: Bool,
         progress: XmaxStorageProgressHandler?
     ) async throws -> XmaxUploadedFile
 
@@ -85,7 +63,7 @@ public protocol XmaxStorageManaging: Sendable {
     ///
     /// - Parameters:
     ///   - data: The encoded video file data.
-    ///   - fileName: The filename including extension, used to construct the storage object name.
+    ///   - fileName: The source filename; it is not included in the object key.
     ///   - contentType: The file MIME type, such as video/mp4.
     ///   - progress: The transfer progress callback; nil disables progress reporting.
     ///
@@ -150,89 +128,63 @@ public protocol XmaxStorageManaging: Sendable {
 
 public extension XmaxStorageManaging {
 
-    /// Uploads image data without progress reporting.
+    /// Uploads an image to Xmax object storage and returns its download URL and metadata.
+    ///
+    /// Upload reference images in advance and pass the returned URL to
+    /// `RealtimeContext.referencePath` to avoid waiting for uploads when starting generation.
     ///
     /// - Parameters:
     ///   - data: The encoded image file data.
-    ///   - fileName: The filename including extension, used to construct the storage object name.
-    ///   - contentType: The file MIME type, such as image/jpeg.
+    ///   - safetyCheck: Checks the uploaded image before returning; defaults to false.
+    ///   - compression: Encodes JPEG at quality 90 with at most 2,073,600 pixels; defaults to true.
+    ///     Corrects orientation, preserves aspect ratio without upscaling, and fills transparency with white.
+    ///     When false, preserves the original bytes and detects the format from the image header.
+    ///   - progress: The transfer progress callback; nil disables reporting.
     ///
-    /// - Returns: The uploaded file URL, object identifier, and entity tag when available.
+    /// - Returns: The uploaded URL, object key, and entity tag when available.
     ///
-    /// - Throws: An error on invalid input, credential retrieval failure, or upload failure.
+    /// - Throws: An error on invalid images, processing or transfer failure, or a failed safety check.
     func uploadImage(
         _ data: Data,
-        fileName: String,
-        contentType: String
+        safetyCheck: Bool = false,
+        compression: Bool = true,
+        progress: XmaxStorageProgressHandler? = nil
     ) async throws -> XmaxUploadedFile {
         try await uploadImage(
             data,
-            fileName: fileName,
-            contentType: contentType,
-            progress: nil
+            safetyCheck: safetyCheck,
+            compression: compression,
+            progress: progress
         )
     }
 
-    /// Uploads a local image file without progress reporting.
+    /// Uploads a local image to Xmax object storage and returns its download URL and metadata.
+    ///
+    /// Upload reference images in advance and pass the returned URL to
+    /// `RealtimeContext.referencePath` to avoid waiting for uploads when starting generation.
     ///
     /// - Parameters:
     ///   - fileURL: The readable local image file URL.
-    ///   - contentType: The file MIME type; inferred from the filename when nil.
+    ///   - safetyCheck: Checks the uploaded image before returning; defaults to false.
+    ///   - compression: Encodes JPEG at quality 90 with at most 2,073,600 pixels; defaults to true.
+    ///     Corrects orientation, preserves aspect ratio without upscaling, and fills transparency with white.
+    ///     When false, preserves the original bytes and detects the format from the image header.
+    ///   - progress: The transfer progress callback; nil disables reporting.
     ///
-    /// - Returns: The uploaded file URL, object identifier, and entity tag when available.
+    /// - Returns: The uploaded URL, object key, and entity tag when available.
     ///
-    /// - Throws: An error on invalid input, credential retrieval failure, or upload failure.
+    /// - Throws: An error on invalid images, processing or transfer failure, or a failed safety check.
     func uploadImage(
         at fileURL: URL,
-        contentType: String? = nil
+        safetyCheck: Bool = false,
+        compression: Bool = true,
+        progress: XmaxStorageProgressHandler? = nil
     ) async throws -> XmaxUploadedFile {
         try await uploadImage(
             at: fileURL,
-            contentType: contentType,
-            progress: nil
-        )
-    }
-
-    /// Uploads image data and returns after content safety checks pass, without progress reporting.
-    ///
-    /// - Parameters:
-    ///   - data: The encoded image file data.
-    ///   - fileName: The filename including extension, used to construct the storage object name.
-    ///   - contentType: The file MIME type, such as image/jpeg.
-    ///
-    /// - Returns: The uploaded file URL, object identifier, and entity tag when available.
-    ///
-    /// - Throws: An error on invalid input, credential or upload failure, or failed content safety checks.
-    func uploadImageWithSafetyCheck(
-        _ data: Data,
-        fileName: String,
-        contentType: String
-    ) async throws -> XmaxUploadedFile {
-        try await uploadImageWithSafetyCheck(
-            data,
-            fileName: fileName,
-            contentType: contentType,
-            progress: nil
-        )
-    }
-
-    /// Uploads a local image file and returns after content safety checks pass, without progress reporting.
-    ///
-    /// - Parameters:
-    ///   - fileURL: The readable local image file URL.
-    ///   - contentType: The file MIME type; inferred from the filename when nil.
-    ///
-    /// - Returns: The uploaded file URL, object identifier, and entity tag when available.
-    ///
-    /// - Throws: An error on invalid input, credential or upload failure, or failed content safety checks.
-    func uploadImageWithSafetyCheck(
-        at fileURL: URL,
-        contentType: String? = nil
-    ) async throws -> XmaxUploadedFile {
-        try await uploadImageWithSafetyCheck(
-            at: fileURL,
-            contentType: contentType,
-            progress: nil
+            safetyCheck: safetyCheck,
+            compression: compression,
+            progress: progress
         )
     }
 
@@ -240,7 +192,7 @@ public extension XmaxStorageManaging {
     ///
     /// - Parameters:
     ///   - data: The encoded video file data.
-    ///   - fileName: The filename including extension, used to construct the storage object name.
+    ///   - fileName: The source filename; it is not included in the object key.
     ///   - contentType: The file MIME type, such as video/mp4.
     ///
     /// - Returns: The uploaded file URL, object identifier, and entity tag when available.
