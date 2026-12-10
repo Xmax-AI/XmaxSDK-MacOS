@@ -186,7 +186,7 @@ use_frameworks! :linkage => :static
 target 'YourApp' do
   pod 'XmaxSDK',
       :git => 'https://github.com/Xmax-AI/XmaxSDK-MacOS.git',
-      :tag => '1.1.10'
+      :tag => '2.2.0'
 end
 
 post_install do |installer|
@@ -207,7 +207,7 @@ pod install --repo-update
 ### Manual
 
 Download
-[`XmaxSDK-1.1.10.xcframework.zip`](https://github.com/Xmax-AI/XmaxSDK-MacOS/releases/download/1.1.10/XmaxSDK-1.1.10.xcframework.zip)
+[`XmaxSDK-2.2.0.xcframework.zip`](https://github.com/Xmax-AI/XmaxSDK-MacOS/releases/download/2.2.0/XmaxSDK-2.2.0.xcframework.zip)
 and add the SDK and its required dependencies to your Xcode target.
 
 <br>
@@ -215,8 +215,6 @@ and add the SDK and its required dependencies to your Xcode target.
 ## Quick Start
 
 Use your front camera to turn yourself into a character from a reference image in real time.
-To use X2.2-Flash, pass `.x2_2_flash` to `RealtimeConfiguration`. Its default camera format
-on macOS is 1280 × 704 at 30 fps.
 
 ```swift
 import XmaxSDK
