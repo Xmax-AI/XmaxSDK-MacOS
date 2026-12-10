@@ -1,6 +1,6 @@
 Pod::Spec.new do |spec|
   spec.name = 'XmaxSDK'
-  spec.version = '1.1.10'
+  spec.version = '2.2.0'
   spec.summary = 'Xmax realtime generation SDK for macOS.'
   spec.description = <<-DESC
     XmaxSDK provides native macOS APIs for camera-based realtime generation.

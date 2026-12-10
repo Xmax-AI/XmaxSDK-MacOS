@@ -5,7 +5,7 @@ PODS:
   - QCloudCore/WithoutMTA (6.5.7)
   - QCloudCOSXML/Transfer (6.5.7):
     - QCloudCore/WithoutMTA (= 6.5.7)
-  - XmaxSDK (1.1.10):
+  - XmaxSDK (2.2.0):
     - AgoraRtcEngine_macOS/RtcBasic (= 4.6.2)
     - QCloudCOSXML/Transfer (= 6.5.7)
 
@@ -28,7 +28,7 @@ SPEC CHECKSUMS:
   AgoraRtcEngine_macOS: f359d9976cc1d940fc39e4e25bf7a2e04fa28c36
   QCloudCore: ff21b867b51f1d7e043c5013a3f876cd29bdca63
   QCloudCOSXML: 35ef870a55a58d193eeb62c37c8904630740480e
-  XmaxSDK: 20de0acd75190a86a2976de947d08ed29c8029c0
+  XmaxSDK: e1f68318fa412a4d9ce49b73a653e8c18affef79
 
 PODFILE CHECKSUM: 34bdafd52e068a99c8870c91eef7f9665f5ec2ce
 
