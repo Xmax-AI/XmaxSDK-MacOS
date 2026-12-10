@@ -16,6 +16,9 @@ final class RealtimeSessionService: RealtimeSessionServicing, @unchecked Sendabl
     /// The session API service.
     private let apiService: any ApiServicing
 
+    /// The transport explicitly requested for new sessions.
+    private let requestedProvider: RtcProvider?
+
     /// The heartbeat interval provider.
     private let heartbeatSleeper: HeartbeatSleeper
 
@@ -34,9 +37,11 @@ final class RealtimeSessionService: RealtimeSessionServicing, @unchecked Sendabl
     /// Creates a realtime session service with a periodic heartbeat wait strategy.
     init(
         apiService: any ApiServicing,
+        requestedProvider: RtcProvider? = nil,
         heartbeatSleeper: HeartbeatSleeper = .live
     ) {
         self.apiService = apiService
+        self.requestedProvider = requestedProvider
         self.heartbeatSleeper = heartbeatSleeper
     }
 
@@ -48,23 +53,27 @@ final class RealtimeSessionService: RealtimeSessionServicing, @unchecked Sendabl
 
     /// Creates a model session and parses RTC join information.
     ///
-    /// - Parameter model: The realtime generation model for this session.
+    /// - Parameter modelID: The service model identifier for this session.
     ///
     /// - Returns: The server-created session and RTC connection information.
     ///
     /// - Throws: An error on request failure, missing response fields, or cancellation.
     func createSession(
-        model: RealtimeModel
+        modelID: String
     ) async throws -> RealtimeSession {
         let payload = try await apiService.post(
             "/session",
-            body: CreateSessionRequest(model: model.rawValue),
+            body: CreateSessionRequest(
+                model: modelID,
+                provider: requestedProvider?.rawValue
+            ),
             as: SessionPayload.self
         )
         do {
             return try Self.makeSession(
                 from: payload,
-                requiresConnection: true
+                requiresConnection: true,
+                requestedProvider: requestedProvider
             )
         } catch {
             if let sessionID = Self.nonEmpty(payload.sessionUID) {
@@ -170,6 +179,9 @@ private extension RealtimeSessionService {
 
         /// The model identifier for session creation.
         let model: String
+
+        /// The explicitly requested transport; nil uses the default.
+        let provider: String?
     }
 
     /// Receives successful responses without business fields.
@@ -314,7 +326,25 @@ private extension RealtimeSessionService {
         /// The RTC application identifier.
         let appID: String?
 
-        /// Defines decoding mappings between server fields and local properties.
+        /// The provider returned by session creation.
+        let provider: String?
+
+        /// The provider returned by legacy session payloads.
+        let legacyProvider: String?
+
+        /// The signature used to enter a TRTC room.
+        let userSignature: String?
+
+        /// The private permission key for a TRTC string room ID.
+        let privateMapKey: String?
+
+        /// The optional business identity used by room messages.
+        let businessUserID: String?
+
+        /// The result publisher in legacy payloads.
+        let legacyBotName: String?
+
+        /// The mapping from server fields to local properties.
         enum CodingKeys: String, CodingKey {
 
             /// The RTC room identifier field.
@@ -331,11 +361,29 @@ private extension RealtimeSessionService {
 
             /// The RTC application field.
             case appID = "rtc_app_id"
+
+            /// The selected RTC provider field.
+            case provider
+
+            /// The provider field in legacy responses.
+            case legacyProvider = "rtc_provider"
+
+            /// The TRTC user signature field.
+            case userSignature = "user_sig"
+
+            /// The TRTC room permission field.
+            case privateMapKey = "private_map_key_with_string_room_id"
+
+            /// The business user identifier field.
+            case businessUserID = "user_id"
+
+            /// The result publisher field in legacy responses.
+            case legacyBotName = "bot_name"
         }
 
-        /// Decodes RTC connection parameters, setting unparseable optional fields to nil.
+        /// Decodes RTC credentials, allowing invalid optional fields to be absent.
         ///
-        /// - Parameter decoder: The decoder supplying RTC connection fields.
+        /// - Parameter decoder: The RTC credentials decoder.
         ///
         /// - Throws: A decoding error if a keyed container cannot be created.
         init(
@@ -358,10 +406,16 @@ private extension RealtimeSessionService {
                 String.self,
                 forKey: .botName
             )
-            appID = try? container.decode(
+            appID = (try? container.decode(
                 String.self,
                 forKey: .appID
-            )
+            )) ?? (try? container.decode(Int.self, forKey: .appID)).map(String.init)
+            provider = try? container.decode(String.self, forKey: .provider)
+            legacyProvider = try? container.decode(String.self, forKey: .legacyProvider)
+            userSignature = try? container.decode(String.self, forKey: .userSignature)
+            privateMapKey = try? container.decode(String.self, forKey: .privateMapKey)
+            businessUserID = try? container.decode(String.self, forKey: .businessUserID)
+            legacyBotName = try? container.decode(String.self, forKey: .legacyBotName)
         }
     }
 
@@ -467,13 +521,15 @@ private extension RealtimeSessionService {
     /// - Parameters:
     ///   - payload: The original server session fields.
     ///   - requiresConnection: Whether complete, valid RTC connection information is required.
+    ///   - requestedProvider: The transport explicitly requested when opening the session.
     ///
     /// - Returns: The normalized and validated session.
     ///
     /// - Throws: A session error if identity is missing or required RTC connection information is invalid.
     static func makeSession(
         from payload: SessionPayload,
-        requiresConnection: Bool
+        requiresConnection: Bool,
+        requestedProvider: RtcProvider? = nil
     ) throws -> RealtimeSession {
         guard let sessionID = nonEmpty(payload.sessionUID) else {
             throw XmaxError(
@@ -483,7 +539,11 @@ private extension RealtimeSessionService {
         }
 
         let userID = nonEmpty(payload.userUID)
-        let connection = makeConnection(from: payload.connectionPayload)
+        let connection = try makeConnection(
+            from: payload.connectionPayload,
+            requestedProvider: requestedProvider,
+            sessionUserID: userID
+        )
         if requiresConnection, connection == nil {
             throw XmaxError(
                 code: .sessionError,
@@ -501,27 +561,82 @@ private extension RealtimeSessionService {
         )
     }
 
-    /// Validates RTC join fields and application identity.
+    /// Resolves provider-specific RTC credentials and validates the requested transport.
     ///
-    /// - Parameter payload: The decoded RTC join fields.
+    /// - Parameters:
+    ///   - payload: The decoded RTC join fields.
+    ///   - requestedProvider: The explicitly requested transport, or nil for the default.
+    ///   - sessionUserID: The business identity used when RTC credentials omit it.
     ///
-    /// - Returns: Complete connection parameters matching the current RTC app, or `nil` for invalid fields.
+    /// - Returns: Valid connection parameters, or nil if required credentials are missing or invalid.
+    ///
+    /// - Throws: A session error if the response does not match an explicitly requested provider.
     static func makeConnection(
-        from payload: ConnectionPayload?
-    ) -> RealtimeSessionConnection? {
-        guard let payload,
-            let roomID = nonEmpty(payload.roomID),
-            let token = nonEmpty(payload.token),
-            let userID = nonEmpty(payload.userID),
-            let botName = nonEmpty(payload.botName),
-            nonEmpty(payload.appID) == RtcEngineManager.defaultAppID
-        else {
+        from payload: ConnectionPayload?,
+        requestedProvider: RtcProvider?,
+        sessionUserID: String?
+    ) throws -> RealtimeSessionConnection? {
+        guard let payload else { return nil }
+        let providerID = (payload.provider ?? (requestedProvider == nil ? payload.legacyProvider : nil))?
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let requestedProvider, providerID != requestedProvider.rawValue {
+            let receivedProvider = nonEmpty(providerID) ?? "<missing>"
+            throw XmaxError(
+                code: .sessionError,
+                message: "RTC provider mismatch: requested \(requestedProvider.rawValue), received \(receivedProvider)"
+            )
+        }
+
+        guard let roomID = nonEmpty(payload.roomID), let appID = nonEmpty(payload.appID) else {
             return nil
         }
+
+        let credentials: RtcJoinCredentials
+        let botName: String?
+        let userID: String
+        switch providerID {
+        case RtcProvider.trtc.rawValue:
+            guard requestedProvider == .trtc,
+                let numericAppID = UInt32(appID), numericAppID > 0,
+                let rtcUser = nonEmpty(payload.userID),
+                let userSignature = nonEmpty(payload.userSignature),
+                let privateMapKey = nonEmpty(payload.privateMapKey)
+            else { return nil }
+            credentials = .trtc(
+                userSig: userSignature,
+                privateMapKey: privateMapKey,
+                businessUserID: nonEmpty(payload.businessUserID) ?? sessionUserID
+            )
+            botName = nonEmpty(payload.botName) ?? nonEmpty(payload.legacyBotName)
+            userID = rtcUser
+        case RtcProvider.vertc.rawValue:
+            guard requestedProvider == .vertc,
+                let rtcUser = nonEmpty(payload.businessUserID) ?? sessionUserID,
+                let token = nonEmpty(payload.token)
+            else { return nil }
+            credentials = .vertc(token: token)
+            botName = nonEmpty(payload.legacyBotName) ?? nonEmpty(payload.botName)
+            userID = rtcUser
+        case RtcProvider.agora.rawValue, nil:
+            guard appID == RtcEngineManager.defaultAppID,
+                let rtcUser = nonEmpty(payload.userID),
+                let token = nonEmpty(payload.token),
+                let resultUserID = nonEmpty(payload.botName)
+            else { return nil }
+            credentials = .agora(token: token)
+            botName = resultUserID
+            userID = rtcUser
+        default:
+            return nil
+        }
+
         return RealtimeSessionConnection(
-            roomID: roomID,
-            userID: userID,
-            token: token,
+            room: RoomJoinConfiguration(
+                roomID: roomID,
+                userID: userID,
+                appID: appID,
+                credentials: credentials
+            ),
             botName: botName
         )
     }

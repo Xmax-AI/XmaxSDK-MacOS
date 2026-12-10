@@ -21,12 +21,7 @@ public protocol XmaxRealtimeManaging: Sendable {
 
     /// The camera's resolved media format, or `nil` without a camera stream. Uplink quality changes
     /// do not affect it.
-    var currentCameraVideoFormat: RealtimeVideoFormat? {
-        get async
-    }
-
-    /// The predefined format matching the camera dimensions, or `nil` without a matching camera format.
-    var currentCameraFormat: RealtimeCameraFormat? {
+    var currentCameraFormat: RealtimeVideoFormat? {
         get async
     }
 
@@ -86,18 +81,28 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// - Throws: An error if the state or format is invalid, another operation is active, or device
     ///   configuration fails.
     func updateCameraFormat(
-        _ videoFormat: RealtimeVideoFormat
+        videoFormat: RealtimeVideoFormat
     ) async throws
 
-    /// Updates camera dimensions while preserving the current frame rate, bitrate, and encoding
+    /// Updates the camera framing ratio while preserving the current frame rate, bitrate, and encoding
     /// preference.
     ///
-    /// - Parameter preset: A resolution preset supported by the model.
+    /// - Parameter videoFormat: The framing ratio used to select the model's output dimensions.
     ///
-    /// - Throws: An error if the state or preset is invalid, another operation is active, or device
+    /// - Throws: An error if the state or ratio is invalid, another operation is active, or device
     ///   configuration fails.
     func updateCameraFormat(
-        _ preset: RealtimeCameraFormat
+        videoFormat: RealtimeCameraRatio
+    ) async throws
+
+    /// Applies clockwise rotation to subsequent camera frames within the current output dimensions.
+    /// The track, preview binding, RTC connection, and generation task are retained.
+    ///
+    /// - Parameter rotation: The clockwise rotation applied before mirroring.
+    ///
+    /// - Throws: An error if no camera is active, an operation conflicts or is cancelled, or capture configuration fails.
+    func setCameraRotation(
+        rotation: RealtimeCameraRotation
     ) async throws
 
     /// Changes the uplink encoding level during generation without changing capture or generation
@@ -272,27 +277,24 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// arrives and the view is bound. Preview, frame observation, and RTC share the processed pixels.
     ///
     /// - Parameters:
-    ///   - videoFormat: The target dimensions after rotation, frame rate, and encoding settings.
-    ///   - captureFormat: Preferred camera input dimensions before rotation; nil uses the target dimensions
-    ///     with width and height exchanged for quarter turns. An omitted capture fps uses the target fps.
-    ///   - camera: The camera selection; a missing facing preference falls back to the system default.
+    ///   - videoFormat: The target dimensions after rotation, frame rate up to 30 fps, and encoding settings.
+    ///   - camera: The camera selection; nil prefers a front-facing camera, then the system default.
     ///   - microphone: The microphone used during connection. Enabled inputs request permission at creation,
     ///     start capture on connection, and stop on disconnect.
     ///   - rotation: Clockwise rotation applied before horizontal mirroring.
-    ///   - mirror: Whether to mirror shared pixels; nil mirrors front cameras and unknown-facing default cameras.
-    ///   - warmupMs: Additional warmup before publication, in milliseconds; finite and nonnegative.
+    ///   - mirror: Whether to mirror shared pixels; nil mirrors front-facing cameras.
+    ///   - warmupMs: Additional warmup before publication, in milliseconds; nonnegative.
     ///
     /// - Returns: The stream containing the local camera video track.
     ///
     /// - Throws: An error on invalid configuration, denied permission, conflicting operations, or capture failure.
     func createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
-        captureFormat: CameraCaptureFormat?,
-        camera: RealtimeCamera,
+        camera: RealtimeCamera?,
         microphone: RealtimeMicrophone,
-        rotation: CameraRotation,
+        rotation: RealtimeCameraRotation,
         mirror: Bool?,
-        warmupMs: Double
+        warmupMs: Int64
     ) async throws -> RealtimeMediaStream
 
     /// Stops the local camera stream and updates media readiness.
@@ -318,6 +320,7 @@ public protocol XmaxRealtimeManaging: Sendable {
     /// - Parameters:
     ///   - source: The video source implemented and owned by your app.
     ///   - videoFormat: Optional processing format; nil retains the source frame rate and encoding settings.
+    ///     Source and processing formats must not exceed 30 fps.
     ///
     /// - Returns: A local stream for an `XmaxRealtimeVideoView` or realtime generation.
     ///

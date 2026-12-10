@@ -6,14 +6,14 @@
 
 import CoreVideo
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class CameraFrameProcessingTests: XCTestCase {
 
     func testRotationThenMirrorPreservesBGRAPixelsAndNV12ChromaPairs() throws {
         for pixelFormat in [kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange] {
             let source = try makeSource(pixelFormat: pixelFormat)
-            for rotation in CameraRotation.allCases {
+            for rotation in RealtimeCameraRotation.allCases {
                 for mirror in [false, true] {
                     let width = rotation.swapsDimensions ? 4 : 8
                     let height = rotation.swapsDimensions ? 8 : 4
@@ -73,7 +73,7 @@ final class CameraFrameProcessingTests: XCTestCase {
         let source = try makeSource(pixelFormat: kCVPixelFormatType_32BGRA)
         let frame = try VideoFrameConverter.convert(
             pixelBuffer: source, outputWidth: 4, outputHeight: 4,
-            timestampUs: 0, rotation: .degrees90, mirror: true
+            timestampUs: 0, rotation: .rotation90, mirror: true
         )
         guard case .planes(let planes) = frame.storage else { return XCTFail("Expected byte planes") }
         let pixels = planes[0].data
@@ -118,12 +118,12 @@ final class CameraFrameProcessingTests: XCTestCase {
         UInt8(16 + x + y * 8 + plane * 64 + channel * 32)
     }
 
-    private func sourcePoint(x: Int, y: Int, width: Int, height: Int, rotation: CameraRotation) -> (x: Int, y: Int) {
+    private func sourcePoint(x: Int, y: Int, width: Int, height: Int, rotation: RealtimeCameraRotation) -> (x: Int, y: Int) {
         switch rotation {
-        case .degrees0: (x, y)
-        case .degrees90: (y, height - 1 - x)
-        case .degrees180: (width - 1 - x, height - 1 - y)
-        case .degrees270: (width - 1 - y, x)
+        case .rotation0: (x, y)
+        case .rotation90: (y, height - 1 - x)
+        case .rotation180: (width - 1 - x, height - 1 - y)
+        case .rotation270: (width - 1 - y, x)
         }
     }
 }

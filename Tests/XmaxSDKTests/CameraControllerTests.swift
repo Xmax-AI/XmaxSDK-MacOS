@@ -7,13 +7,50 @@
 import AppKit
 import AVFoundation
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class CameraControllerTests: XCTestCase, @unchecked Sendable {
 
     private let builtIn = CameraDevice(id: "builtin", name: "Built-in", isDefault: true, position: .front)
     private let external = CameraDevice(id: "usb", name: "USB", isDefault: false, position: .back)
     private let format = RealtimeVideoFormat(width: 1920, height: 1080, fps: 30)
+
+    func testRuntimeRotationRetainsTrackFormatAndCapture() async throws {
+        let capture = CameraCaptureControllingStub(devices: [builtIn])
+        let controller = makeController(capture)
+        let local = try await controller.createLocalCameraStream(videoFormat: format, camera: nil)
+        for rotation in RealtimeCameraRotation.allCases {
+            try await controller.setCameraRotation(rotation: rotation)
+            XCTAssertTrue(controller.currentTrack === local.videoTrack)
+            XCTAssertEqual(local.videoTrack?.videoFormat, format)
+            XCTAssertEqual(capture.rotation, rotation)
+        }
+        XCTAssertEqual(capture.calls.filter { if case .start = $0 { true } else { false } }.count, 1)
+        await controller.stopLocalCameraStream()
+        do {
+            try await controller.setCameraRotation(rotation: .rotation90)
+            XCTFail("Expected a camera-only rotation operation")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
+        }
+    }
+
+    func testCameraRejectsGenerationInputAbove30FPSBeforePermissions() async {
+        let capture = CameraCaptureControllingStub(devices: [builtIn])
+        let permissions = PermissionManagingStub()
+        let controller = CameraController(
+            rtcManager: RtcManagingStub(), permissionManager: permissions, mediaService: MediaService(),
+            cameraCapture: capture, microphoneCapture: MicrophoneCaptureControllingStub()
+        )
+        do {
+            _ = try await controller.createLocalCameraStream(videoFormat: .init(width: 1920, height: 1080, fps: 60))
+            XCTFail("Expected the generation frame-rate limit")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
+        }
+        XCTAssertTrue(capture.calls.isEmpty)
+        XCTAssertEqual(permissions.cameraRequestCount, 0)
+    }
 
     func testDefaultCameraPrefersFrontOverSystemDefault() async throws {
         let front = CameraDevice(id: "front", name: "Front", isDefault: false, position: .front)
@@ -262,12 +299,12 @@ final class CameraControllerTests: XCTestCase, @unchecked Sendable {
         await controller.stopLocalCameraStream()
     }
 
-    func testUnknownFacingMirrorsOnlyTheDefaultDeviceUnlessPositionIsRequested() async throws {
+    func testUnknownFacingDoesNotMirrorAutomatically() async throws {
         let defaultDevice = CameraDevice(id: "default", name: "Default", isDefault: true, position: .unspecified)
         let other = CameraDevice(id: "other", name: "Other", isDefault: false, position: .unspecified)
         for (camera, expected): (RealtimeCamera, Bool) in [
-            (.device(id: "default"), true), (.device(id: "other"), false),
-            (.position(.front), true), (.position(.back), false)
+            (.device(id: "default"), false), (.device(id: "other"), false),
+            (.position(.front), false), (.position(.back), false)
         ] {
             let capture = CameraCaptureControllingStub(devices: [other, defaultDevice])
             let controller = makeController(capture)
@@ -277,32 +314,23 @@ final class CameraControllerTests: XCTestCase, @unchecked Sendable {
         }
     }
 
-    func testInvalidCapturePreferencesAndWarmupDoNotRequestPermissionsOrStartCamera() async {
-        let invalid: [(CameraCaptureFormat?, Double)] = [
-            (.init(width: 0, height: 1080), 0), (.init(width: 1920, height: -1), 0),
-            (.init(width: 1920, height: 1080, fps: 0), 0),
-            (.init(width: 1920, height: 1080, fps: .nan), 0),
-            (.init(width: 1920, height: 1080, fps: .infinity), 0),
-            (nil, -1), (nil, .nan), (nil, .infinity)
-        ]
-        for (captureFormat, warmupMs) in invalid {
-            let permissions = PermissionManagingStub()
-            let capture = CameraCaptureControllingStub(devices: [builtIn])
-            let controller = CameraController(
-                rtcManager: RtcManagingStub(), permissionManager: permissions, mediaService: MediaService(),
-                cameraCapture: capture, microphoneCapture: MicrophoneCaptureControllingStub()
+    func testInvalidWarmupDoesNotRequestPermissionsOrStartCamera() async {
+        let permissions = PermissionManagingStub()
+        let capture = CameraCaptureControllingStub(devices: [builtIn])
+        let controller = CameraController(
+            rtcManager: RtcManagingStub(), permissionManager: permissions, mediaService: MediaService(),
+            cameraCapture: capture, microphoneCapture: MicrophoneCaptureControllingStub()
+        )
+        do {
+            _ = try await controller.createLocalCameraStream(
+                videoFormat: format, warmupMs: -1
             )
-            do {
-                _ = try await controller.createLocalCameraStream(
-                    videoFormat: format, captureFormat: captureFormat, warmupMs: warmupMs
-                )
-                XCTFail("Expected invalid camera options")
-            } catch {
-                XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
-            }
-            XCTAssertEqual(permissions.cameraRequestCount, 0)
-            XCTAssertTrue(capture.calls.isEmpty)
+            XCTFail("Expected invalid camera options")
+        } catch {
+            XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
         }
+        XCTAssertEqual(permissions.cameraRequestCount, 0)
+        XCTAssertTrue(capture.calls.isEmpty)
     }
 
     func testWarmupWaitsWhenRequestedAndCancellationEndsItPromptly() async throws {

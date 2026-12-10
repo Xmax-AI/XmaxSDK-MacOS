@@ -63,7 +63,7 @@ final class CameraController: CameraControlling, @unchecked Sendable {
     private var mirror: Bool?
 
     /// Additional warmup before publication, in milliseconds.
-    private var warmupMs: Double = 0
+    private var warmupMs: Int64 = 0
 
     /// Identifies the active capture to both local frame producers.
     private var captureStreamID: UUID?
@@ -158,8 +158,9 @@ final class CameraController: CameraControlling, @unchecked Sendable {
 
     /// Resolves camera preferences without replacing an unavailable explicit device selection.
     private func resolveDevice(
-        _ camera: RealtimeCamera
+        _ camera: RealtimeCamera?
     ) throws -> CameraDevice {
+        let camera = camera ?? .position(.front)
         let devices = cameraCapture.listCameraDevices()
         let defaultDevice = devices.first { $0.isDefault } ?? devices.first
         let device: CameraDevice?
@@ -178,17 +179,12 @@ final class CameraController: CameraControlling, @unchecked Sendable {
         return device
     }
 
-    /// Resolves automatic mirroring from the camera's facing direction and default status.
+    /// Resolves automatic mirroring from the camera's facing direction.
     private func isMirrored(
         _ device: CameraDevice,
-        camera: RealtimeCamera,
         mirror: Bool?
     ) -> Bool {
-        if let mirror { return mirror }
-        if device.position == .unspecified, case .position(let position) = camera {
-            return position == .front
-        }
-        return device.position == .front || (device.position == .unspecified && device.isDefault)
+        mirror ?? (device.position == .front)
     }
 
     /// Reports ready capture and a bound preview without requiring hidden native views to render.
@@ -209,12 +205,11 @@ final class CameraController: CameraControlling, @unchecked Sendable {
     /// - Throws: An error on invalid options, existing media, denied permission, or capture failure.
     func createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
-        captureFormat: CameraCaptureFormat? = nil,
-        camera: RealtimeCamera = .position(.front),
+        camera: RealtimeCamera? = nil,
         useMicrophone: Bool = false,
-        rotation: CameraRotation = .degrees0,
+        rotation: RealtimeCameraRotation = .rotation0,
         mirror: Bool? = nil,
-        warmupMs: Double = 0
+        warmupMs: Int64 = 0
     ) async throws -> RealtimeMediaStream {
         guard currentTrack == nil else {
             throw XmaxError(
@@ -222,17 +217,16 @@ final class CameraController: CameraControlling, @unchecked Sendable {
                 message: "Stop the current local camera stream before creating another one"
             )
         }
-        try captureFormat?.validate()
-        if case .position(.unspecified) = camera {
+        if let camera, case .position(.unspecified) = camera {
             throw XmaxError(
                 code: .invalidConfiguration,
                 message: "Select a front or rear camera"
             )
         }
-        guard warmupMs.isFinite, warmupMs >= 0 else {
+        guard warmupMs >= 0 else {
             throw XmaxError(
                 code: .invalidConfiguration,
-                message: "Camera warmup must be a finite, non-negative number of milliseconds"
+                message: "Camera warmup must be nonnegative"
             )
         }
         let resolvedFormat = try resolveVideoFormat(videoFormat)
@@ -270,12 +264,10 @@ final class CameraController: CameraControlling, @unchecked Sendable {
                     pixelFormat: .nv12
                 ),
                 frameRate: resolvedFormat.fps,
-                captureFormat: captureFormat,
                 deviceID: device.id,
                 rotation: rotation,
                 mirror: isMirrored(
                     device,
-                    camera: camera,
                     mirror: mirror
                 ),
                 frameListener: { [weak self] frame in
@@ -490,6 +482,21 @@ final class CameraController: CameraControlling, @unchecked Sendable {
         }
     }
 
+    /// Applies rotation to the active camera while retaining the track and preview binding.
+    @MainActor
+    func setCameraRotation(
+        rotation: RealtimeCameraRotation
+    ) async throws {
+        guard let track = currentTrack else {
+            throw XmaxError(
+                code: .invalidConfiguration,
+                message: "Camera preview is not started"
+            )
+        }
+        try await cameraCapture.setRotation(rotation)
+        guard currentTrack === track else { throw CancellationError() }
+    }
+
     /// Switches to the specified camera device while retaining the current video track.
     ///
     /// - Returns: The media stream containing the updated camera track.
@@ -510,7 +517,6 @@ final class CameraController: CameraControlling, @unchecked Sendable {
             to: device.id,
             mirror: isMirrored(
                 device,
-                camera: .device(id: device.id),
                 mirror: mirror
             )
         )
@@ -600,7 +606,7 @@ private extension CameraController {
     func resolveVideoFormat(
         _ videoFormat: RealtimeVideoFormat
     ) throws -> RealtimeVideoFormat {
-        try videoFormat.validate()
+        try videoFormat.validateForGeneration()
         let targetSize = try mediaService.resolveMediaSize(
             CGSize(
                 width: videoFormat.width,

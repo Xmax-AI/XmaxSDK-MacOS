@@ -9,16 +9,17 @@
 //
 
 /// Fixed video frame dimensions and pixel format.
-struct VideoFormat: Equatable, Sendable {
+@_spi(RTCAdapter)
+public struct VideoFormat: Equatable, Sendable {
 
     /// The frame width, in pixels.
-    let width: Int
+    public let width: Int
 
     /// The frame height, in pixels.
-    let height: Int
+    public let height: Int
 
     /// The pixel layout.
-    let pixelFormat: VideoPixelFormat
+    public let pixelFormat: VideoPixelFormat
 
     /// Creates a pixel format with valid dimensions.
     ///
@@ -28,7 +29,7 @@ struct VideoFormat: Equatable, Sendable {
     ///   - pixelFormat: The frame data pixel format.
     ///
     /// - Throws: A configuration error for nonpositive width or height.
-    init(
+    public init(
         width: Int,
         height: Int,
         pixelFormat: VideoPixelFormat

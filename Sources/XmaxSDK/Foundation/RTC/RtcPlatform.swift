@@ -11,10 +11,12 @@
 import Foundation
 
 /// Receives remote video frames in SDK-owned pixel buffers.
-typealias RtcRemoteVideoFrameListener = @Sendable (RealtimeVideoFrame) -> Void
+@_spi(RTCAdapter)
+public typealias RtcRemoteVideoFrameListener = @Sendable (RealtimeVideoFrame) -> Void
 
 /// Isolates third-party RTC capabilities from connection waits, timeouts, and lease management.
-protocol RtcPlatform: AnyObject, Sendable {
+@_spi(RTCAdapter)
+public protocol RtcPlatform: AnyObject, Sendable {
 
     /// Applies upstream video encoding configuration.
     ///

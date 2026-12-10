@@ -14,7 +14,7 @@ import CoreVideo
 import Foundation
 @preconcurrency import AgoraRtcKit
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class RtcFoundationTests: XCTestCase {
     func testEncoderConverterPreservesBitratesAndMapsPreferences() {

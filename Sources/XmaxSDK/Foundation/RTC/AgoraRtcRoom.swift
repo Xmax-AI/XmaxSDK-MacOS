@@ -114,6 +114,9 @@ final class AgoraRtcRoom: RtcRoom, @unchecked Sendable {
     func join(
         configuration: RoomJoinConfiguration
     ) throws {
+        guard case .agora(let token) = configuration.credentials else {
+            throw XmaxError(code: .sessionError, message: "Agora room requires Agora credentials")
+        }
         try platform.lock.withLock {
             guard !isClosed, account == nil, configuration.roomID == roomID else {
                 throw XmaxError(
@@ -171,7 +174,7 @@ final class AgoraRtcRoom: RtcRoom, @unchecked Sendable {
             options.autoSubscribeVideo = false
             try AgoraRtcPlatform.checkResult(
                 platform.roomEngine.joinChannelEx(
-                    byToken: configuration.token,
+                    byToken: token,
                     channelId: roomID,
                     userAccount: configuration.userID,
                     delegate: bridge,

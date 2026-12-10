@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 @MainActor
 final class RealtimeEventRelayServiceTests: XCTestCase {
@@ -125,9 +125,13 @@ final class RealtimeEventRelayServiceTests: XCTestCase {
         XCTAssertEqual(api.requests.count, 1)
     }
 
-    func testFactoryUsesRedundantSignalingOnlyForX21() async throws {
-        let cases: [(RealtimeModel, String?)] = [(.x2_1, nil), (.x2_1, "instance"), (.x2_1_flash, "instance")]
-        for (model, modelID) in cases {
+    func testFactoryUsesModelSignalingRulesAndRelaysOnlyWithAnInstanceID() async throws {
+        var cases: [(RealtimeConfiguration, String?, Bool)] = RealtimeModel.allCases.flatMap { model in
+            [(RealtimeConfiguration(model: model, isFrameInterpolationEnabled: false, isAdaptiveQualityEnabled: false), nil, true),
+             (RealtimeConfiguration(model: model, isFrameInterpolationEnabled: false, isAdaptiveQualityEnabled: false), "instance", true)]
+        }
+        cases.append((try RealtimeConfiguration(model: "future-model", isFrameInterpolationEnabled: false, isAdaptiveQualityEnabled: false), "instance", false))
+        for (options, modelID, usesRedundantSignaling) in cases {
             var payload: [String: Any] = [
                 "sessionUid": "session", "status": "ACTIVE",
                 "modelExtra": [
@@ -151,11 +155,6 @@ final class RealtimeEventRelayServiceTests: XCTestCase {
                 return Data(#"{"sessionUid":"session","status":"ACTIVE"}"#.utf8)
             }
             let rtc = RtcManagingStub()
-            let options = RealtimeConfiguration(
-                model: model,
-                isFrameInterpolationEnabled: false,
-                isAdaptiveQualityEnabled: false
-            )
             let components = XmaxRealtimeFactory.make(
                 options: options,
                 apiService: api,
@@ -185,10 +184,10 @@ final class RealtimeEventRelayServiceTests: XCTestCase {
             _ = try await starting.value
             let request = try XCTUnwrap(api.requests.first { $0.path == "/session" })
             let requestBody = try JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: String]
-            XCTAssertEqual(requestBody, ["model": model.rawValue])
+            XCTAssertEqual(requestBody, ["model": options.requestedModelID])
             try await manager.startGeneration(context: RealtimeContext(prompt: "second"))
             try await manager.setDownlinkQualityLevel(.l3)
-            let expectsRelay = model == .x2_1 && modelID != nil
+            let expectsRelay = usesRedundantSignaling && modelID != nil
             if expectsRelay {
                 await eventually {
                     api.requests.filter { $0.path == "/client-event/relay" }.count == 3
@@ -212,7 +211,7 @@ final class RealtimeEventRelayServiceTests: XCTestCase {
                     XCTAssertEqual(data, original as NSDictionary?)
                 }
             }
-            if model == .x2_1_flash {
+            if !usesRedundantSignaling {
                 // Leave the first retry deadline behind while the room is still connected.
                 try await Task.sleep(for: .milliseconds(400))
                 let controls = try messages(rtc).compactMap { message -> String? in

@@ -2,7 +2,7 @@ import CoreVideo
 import Foundation
 @preconcurrency import AgoraRtcKit
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class AgoraRtcRoomConcurrencyTests: XCTestCase, @unchecked Sendable {
     func testIncomingDataStreamResolvesSenderAccountAndIgnoresDestroyedRoom() async throws {

@@ -1,7 +1,7 @@
 @preconcurrency import AgoraRtcKit
 import CoreVideo
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class RtcVideoFrameObserverTests: XCTestCase, @unchecked Sendable {
     func testObserverOnlyRequestsRemotePixelsAndCanDetachFromCallback() async throws {

@@ -11,9 +11,38 @@
 
 import Foundation
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class RealtimeSessionServiceTests: XCTestCase {
+    func testCreateSessionSendsX22ModelIdentifiers() async throws {
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "sessionUid": "session",
+            "status": "ACTIVE",
+            "modelUid": "instance",
+            "modelExtra": [
+                "room_id": "room", "room_token": "token", "rtc_user_id": "user",
+                "rtc_bot_id": "bot", "rtc_app_id": RtcEngineManager.defaultAppID
+            ]
+        ])
+        for model in [RealtimeModel.x2_2, .x2_2_flash] {
+            let api = RealtimeApiServiceStub(responses: [.success(payload)])
+            let service = RealtimeSessionService(apiService: api)
+
+            let session = try await service.createSession(modelID: model.rawValue)
+
+            XCTAssertEqual(session.id, "session")
+            XCTAssertEqual(session.modelID, "instance")
+            let request = try XCTUnwrap(api.requests.first)
+            XCTAssertEqual(request.method, .post)
+            XCTAssertEqual(request.path, "/session")
+            let body = try XCTUnwrap(request.body)
+            XCTAssertEqual(
+                try JSONSerialization.jsonObject(with: body) as? [String: String],
+                ["model": model.rawValue]
+            )
+        }
+    }
+
     func testHeartbeatObserverReceivesFirstAndPeriodicSendsAndSupportsReplacementAndRemoval() async throws {
         let payload = Data(#"{"sessionUid":"session","status":"ACTIVE"}"#.utf8)
         let pending = PendingRealtimeApiResponse()
@@ -109,7 +138,7 @@ final class RealtimeSessionServiceTests: XCTestCase {
         let api = RealtimeApiServiceStub(responses: [.success(payload), .success(Data("{}".utf8))])
         let service = RealtimeSessionService(apiService: api)
         do {
-            _ = try await service.createSession(model: .x2_1)
+            _ = try await service.createSession(modelID: "x2.1")
             XCTFail("Expected invalid Agora app ID")
         } catch {
             XCTAssertEqual((error as? XmaxError)?.code, .sessionError)
@@ -130,7 +159,7 @@ final class RealtimeSessionServiceTests: XCTestCase {
             ]
             payload["modelUid"] = modelUID
             let api = RealtimeApiServiceStub(responses: [.success(try JSONSerialization.data(withJSONObject: payload))])
-            let session = try await RealtimeSessionService(apiService: api).createSession(model: .x2_1)
+            let session = try await RealtimeSessionService(apiService: api).createSession(modelID: "x2.1")
             XCTAssertEqual(session.modelID, expected)
         }
     }
@@ -139,7 +168,7 @@ final class RealtimeSessionServiceTests: XCTestCase {
         let payload = Data(#"{"sessionUid":"missing-account","userUid":"business-user","modelExtra":{"room_id":"room","room_token":"token","rtc_bot_id":"bot","rtc_app_id":"5588dfe2e7874bd08ea28f4968ec2d40"}}"#.utf8)
         let api = RealtimeApiServiceStub(responses: [.success(payload), .success(Data("{}".utf8))])
         do {
-            _ = try await RealtimeSessionService(apiService: api).createSession(model: .x2_1)
+            _ = try await RealtimeSessionService(apiService: api).createSession(modelID: "x2.1")
             XCTFail("Expected missing RTC account")
         } catch {
             XCTAssertEqual((error as? XmaxError)?.code, .sessionError)
@@ -167,7 +196,7 @@ final class RealtimeSessionServiceTests: XCTestCase {
         )
         let service = RealtimeSessionService(apiService: apiService)
 
-        let session = try await service.createSession(model: .x2_1)
+        let session = try await service.createSession(modelID: "x2.1")
 
         XCTAssertEqual(
             session,
@@ -208,7 +237,7 @@ final class RealtimeSessionServiceTests: XCTestCase {
         )
         let service = RealtimeSessionService(apiService: apiService)
 
-        let session = try await service.createSession(model: .x2_1)
+        let session = try await service.createSession(modelID: "x2.1")
 
         XCTAssertEqual(
             session.connection,
@@ -228,7 +257,7 @@ final class RealtimeSessionServiceTests: XCTestCase {
         let service = RealtimeSessionService(apiService: apiService)
 
         do {
-            _ = try await service.createSession(model: .x2_1)
+            _ = try await service.createSession(modelID: "x2.1")
             XCTFail("Expected invalid session data to fail")
         } catch {
             XCTAssertEqual(
@@ -253,7 +282,7 @@ final class RealtimeSessionServiceTests: XCTestCase {
             let service = RealtimeSessionService(apiService: apiService)
 
             do {
-                _ = try await service.createSession(model: .x2_1)
+                _ = try await service.createSession(modelID: "x2.1")
                 XCTFail("Expected invalid RTC information to fail")
             } catch {
                 XCTAssertEqual(

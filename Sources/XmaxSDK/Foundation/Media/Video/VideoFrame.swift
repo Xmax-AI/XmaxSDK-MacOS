@@ -11,10 +11,11 @@
 import CoreVideo
 
 /// A video frame retaining upright pixels and their timestamp.
-struct VideoFrame: Equatable, Sendable {
+@_spi(RTCAdapter)
+public struct VideoFrame: Equatable, Sendable {
 
     /// Owns frame pixels. Pixel buffers are read-only after capture publishes the frame.
-    enum Storage: Equatable, @unchecked Sendable {
+    public enum Storage: Equatable, @unchecked Sendable {
 
         /// Independently owned byte planes.
         case planes([VideoFramePlane])
@@ -23,7 +24,7 @@ struct VideoFrame: Equatable, Sendable {
         case pixelBuffer(CVPixelBuffer)
 
         /// Compares byte planes by value and native buffers by identity.
-        static func == (lhs: Self, rhs: Self) -> Bool {
+        public static func == (lhs: Self, rhs: Self) -> Bool {
             switch (lhs, rhs) {
             case (.planes(let lhs), .planes(let rhs)):
                 lhs == rhs
@@ -36,13 +37,13 @@ struct VideoFrame: Equatable, Sendable {
     }
 
     /// The frame dimensions and pixel format.
-    let format: VideoFormat
+    public let format: VideoFormat
 
     /// The timestamp on the shared media timeline, in microseconds.
-    let timestampUs: Int64
+    public let timestampUs: Int64
 
     /// The image's pixel storage.
-    let storage: Storage
+    public let storage: Storage
 
     /// Creates a frame with pixel planes and a timestamp.
     ///
@@ -52,7 +53,7 @@ struct VideoFrame: Equatable, Sendable {
     ///   - planes: The pixel planes, containing at least one element.
     ///
     /// - Throws: A configuration error for negative timestamps or empty pixel planes.
-    init(
+    public init(
         format: VideoFormat,
         timestampUs: Int64,
         planes: [VideoFramePlane]
@@ -76,7 +77,7 @@ struct VideoFrame: Equatable, Sendable {
     }
 
     /// Retains an SDK-owned buffer matching the resolved video format.
-    init(
+    public init(
         format: VideoFormat,
         timestampUs: Int64,
         pixelBuffer: CVPixelBuffer

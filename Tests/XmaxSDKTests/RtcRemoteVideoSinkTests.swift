@@ -3,7 +3,7 @@ import CoreMedia
 import CoreVideo
 import os
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class RtcRemoteVideoSinkTests: XCTestCase, @unchecked Sendable {
     func testSubscriptionLookupPrecedesPixelBufferValidation() {

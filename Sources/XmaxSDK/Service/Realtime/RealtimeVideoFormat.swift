@@ -91,6 +91,20 @@ public struct RealtimeVideoFormat: Equatable, Sendable {
 
 extension RealtimeVideoFormat {
 
+    /// The maximum frame rate for video submitted to realtime generation.
+    static let maximumGenerationInputFrameRate = 30
+
+    /// Validates dimensions, encoding settings, and the generation input frame rate.
+    func validateForGeneration() throws {
+        try validate()
+        guard fps <= Self.maximumGenerationInputFrameRate else {
+            throw XmaxError(
+                code: .invalidConfiguration,
+                message: "Realtime generation input frame rate must not exceed \(Self.maximumGenerationInputFrameRate) fps"
+            )
+        }
+    }
+
     /// Requires positive even dimensions and a positive frame rate.
     static func validateDimensions(
         width: Int,

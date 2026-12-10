@@ -23,7 +23,7 @@ protocol CameraCaptureControlling: Sendable {
     /// - Parameters:
     ///   - videoFormat: The output pixel format and dimensions.
     ///   - frameRate: The target output frame rate.
-    ///   - captureFormat: Preferred native input dimensions and frame rate before processing.
+
     ///   - deviceID: The capture device identifier.
     ///   - rotation: Clockwise rotation applied before mirroring.
     ///   - mirror: Whether to reflect the shared output pixels horizontally.
@@ -35,9 +35,8 @@ protocol CameraCaptureControlling: Sendable {
     func start(
         videoFormat: VideoFormat,
         frameRate: Int,
-        captureFormat: CameraCaptureFormat?,
         deviceID: String,
-        rotation: CameraRotation,
+        rotation: RealtimeCameraRotation,
         mirror: Bool,
         frameListener: @escaping MediaVideoFrameListener,
         previewReadyListener: @escaping @Sendable () -> Void,
@@ -60,6 +59,11 @@ protocol CameraCaptureControlling: Sendable {
     func updateFormat(
         _ videoFormat: VideoFormat,
         frameRate: Int
+    ) async throws
+
+    /// Updates rotation without replacing capture or its callbacks.
+    func setRotation(
+        _ rotation: RealtimeCameraRotation
     ) async throws
 
     /// Stops capture and clears capture callbacks.

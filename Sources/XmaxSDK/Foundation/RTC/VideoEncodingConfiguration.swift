@@ -9,10 +9,11 @@
 //
 
 /// RTC primary video stream encoding parameters.
-struct VideoEncodingConfiguration: Equatable, Sendable {
+@_spi(RTCAdapter)
+public struct VideoEncodingConfiguration: Equatable, Sendable {
 
     /// Defines video encoding degradation preferences under limited network conditions.
-    enum EncoderPreference: Equatable, Sendable {
+    public enum EncoderPreference: Equatable, Sendable {
 
         /// Lets the RTC engine choose a degradation strategy.
         case auto
@@ -25,25 +26,25 @@ struct VideoEncodingConfiguration: Equatable, Sendable {
     }
 
     /// The encoding width, in pixels.
-    let width: Int
+    public let width: Int
 
     /// The target encoding height, in pixels.
-    let height: Int
+    public let height: Int
 
     /// The target encoding frame rate, in frames per second.
-    let frameRate: Int
+    public let frameRate: Int
 
     /// The minimum bitrate, in kbps. Zero disables the minimum.
-    let minimumBitrate: Int
+    public let minimumBitrate: Int
 
     /// The maximum bitrate, in kbps. Negative values use the platform default.
-    let maximumBitrate: Int
+    public let maximumBitrate: Int
 
     /// The encoding fallback preference under network or performance constraints.
-    let encoderPreference: EncoderPreference
+    public let encoderPreference: EncoderPreference
 
     /// Creates RTC video encoding configuration.
-    init(
+    public init(
         width: Int,
         height: Int,
         frameRate: Int,

@@ -10,7 +10,7 @@
 //
 
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class GenerationSizingTests: XCTestCase {
     func testInterpolationPixelLimitIncludes900000AndScalesLargerFrames() throws {

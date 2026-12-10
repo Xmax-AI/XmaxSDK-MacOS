@@ -1,5 +1,5 @@
 //
-//  CameraRotation.swift
+//  RealtimeCameraRotation.swift
 //  XmaxSDK
 //
 //  Author: 翁跃庭 (Yueting Weng)
@@ -9,22 +9,25 @@
 //
 
 /// Clockwise camera rotation applied before horizontal mirroring.
-public enum CameraRotation: Int, CaseIterable, Sendable {
+public enum RealtimeCameraRotation: Int, CaseIterable, Sendable {
 
     /// Preserves the upright camera orientation.
-    case degrees0 = 0
+    case rotation0 = 0
 
     /// Rotates clockwise by a quarter turn.
-    case degrees90 = 90
+    case rotation90 = 90
 
     /// Rotates by a half turn.
-    case degrees180 = 180
+    case rotation180 = 180
 
     /// Rotates clockwise by three quarter turns.
-    case degrees270 = 270
+    case rotation270 = 270
+
+    /// The correction angle, in degrees.
+    public var degrees: Int { rawValue }
 
     /// Whether rotation exchanges the input width and height.
     var swapsDimensions: Bool {
-        self == .degrees90 || self == .degrees270
+        self == .rotation90 || self == .rotation270
     }
 }

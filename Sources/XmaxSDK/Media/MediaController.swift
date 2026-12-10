@@ -186,18 +186,16 @@ actor MediaController: MediaControlling {
     /// Creates camera capture after selecting the microphone without starting audio capture.
     func createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
-        captureFormat: CameraCaptureFormat? = nil,
-        camera: RealtimeCamera = .position(.front),
+        camera: RealtimeCamera? = nil,
         microphone: RealtimeMicrophone = .disabled,
-        rotation: CameraRotation = .degrees0,
+        rotation: RealtimeCameraRotation = .rotation0,
         mirror: Bool? = nil,
-        warmupMs: Double = 0
+        warmupMs: Int64 = 0
     ) async throws -> RealtimeMediaStream {
         try await createSource(kind: .camera) {
             try self.cameraController.switchMicrophone(to: microphone.deviceID)
             return try await self.cameraController.createLocalCameraStream(
                 videoFormat: videoFormat,
-                captureFormat: captureFormat,
                 camera: camera,
                 useMicrophone: microphone.isEnabled,
                 rotation: rotation,
@@ -322,6 +320,19 @@ actor MediaController: MediaControlling {
         }
         try ensureNoOperationInProgress()
         return try await cameraController.switchCamera(to: deviceID)
+    }
+
+    /// Applies rotation to the current camera without changing the media source.
+    func setCameraRotation(
+        rotation: RealtimeCameraRotation
+    ) async throws {
+        guard activeSource?.kind == .camera else {
+            throw XmaxError(
+                code: .invalidConfiguration,
+                message: "Camera preview is not started"
+            )
+        }
+        try await cameraController.setCameraRotation(rotation: rotation)
     }
 
     /// Updates the active camera format while retaining its track.

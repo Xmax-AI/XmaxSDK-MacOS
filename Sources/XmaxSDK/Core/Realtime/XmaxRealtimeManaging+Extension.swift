@@ -45,29 +45,26 @@ public extension XmaxRealtimeManaging {
     /// Creates a camera stream using the model's default format when omitted.
     ///
     /// - Parameters:
-    ///   - videoFormat: The target format after rotation, including frame rate and encoding settings.
-    ///   - captureFormat: Preferred input dimensions before rotation; nil derives them from the target.
-    ///   - camera: The camera selection; defaults to a front-facing preference.
+    ///   - videoFormat: The target format after rotation, including frame rate up to 30 fps and encoding settings.
+    ///   - camera: The camera selection; nil prefers a front-facing camera, then the system default.
     ///   - microphone: The microphone used while connected; disabled by default.
     ///   - rotation: Clockwise rotation before mirroring; zero by default.
-    ///   - mirror: Whether to mirror the shared pixels; nil mirrors front cameras and unknown-facing default cameras.
-    ///   - warmupMs: Additional warmup before publication, in milliseconds; finite, nonnegative, and zero by default.
+    ///   - mirror: Whether to mirror the shared pixels; nil mirrors front-facing cameras.
+    ///   - warmupMs: Additional warmup before publication, in milliseconds; nonnegative and zero by default.
     ///
     /// - Returns: The local stream shared by preview, frame observation, and RTC.
     ///
     /// - Throws: An error on invalid configuration, denied permission, conflicting operations, or capture failure.
     func createLocalCameraStream(
         videoFormat: RealtimeVideoFormat? = nil,
-        captureFormat: CameraCaptureFormat? = nil,
-        camera: RealtimeCamera = .position(.front),
+        camera: RealtimeCamera? = nil,
         microphone: RealtimeMicrophone = .disabled,
-        rotation: CameraRotation = .degrees0,
+        rotation: RealtimeCameraRotation = .rotation0,
         mirror: Bool? = nil,
-        warmupMs: Double = 0
+        warmupMs: Int64 = 0
     ) async throws -> RealtimeMediaStream {
         try await createLocalCameraStream(
             videoFormat: videoFormat ?? configuration.model.defaultCameraVideoFormat,
-            captureFormat: captureFormat,
             camera: camera,
             microphone: microphone,
             rotation: rotation,
@@ -76,29 +73,22 @@ public extension XmaxRealtimeManaging {
         )
     }
 
-    /// Creates a camera stream with a predefined target and the model's recommended frame rate.
+    /// Creates a camera stream using the selected model's dimensions for the requested ratio.
     ///
     /// Other options have the same behavior as the custom-video-format overload.
     ///
-    /// - Throws: An error if the model does not support the predefined format or capture cannot start.
+    /// - Throws: An error if the model does not support the ratio or capture cannot start.
     func createLocalCameraStream(
-        videoFormat: RealtimeCameraFormat,
-        captureFormat: CameraCaptureFormat? = nil,
-        camera: RealtimeCamera = .position(.front),
+        videoFormat ratio: RealtimeCameraRatio,
+        camera: RealtimeCamera? = nil,
         microphone: RealtimeMicrophone = .disabled,
-        rotation: CameraRotation = .degrees0,
+        rotation: RealtimeCameraRotation = .rotation0,
         mirror: Bool? = nil,
-        warmupMs: Double = 0
+        warmupMs: Int64 = 0
     ) async throws -> RealtimeMediaStream {
-        guard let format = configuration.model.supportedVideoFormats.first(where: { $0.size == videoFormat.size }) else {
-            throw XmaxError(
-                code: .invalidConfiguration,
-                message: "Model does not support the requested camera format"
-            )
-        }
+        let format = try configuration.model.resolveCameraFormat(ratio)
         return try await createLocalCameraStream(
             videoFormat: format,
-            captureFormat: captureFormat,
             camera: camera,
             microphone: microphone,
             rotation: rotation,

@@ -215,7 +215,7 @@ and add the SDK and its required dependencies to your Xcode target.
 ## Quick Start
 
 Use your front camera to turn yourself into a character from a reference image in real time.
-To use X2.1 Flash, pass `.x2_1_flash` to `RealtimeConfiguration`. Its default camera format
+To use X2.2-Flash, pass `.x2_2_flash` to `RealtimeConfiguration`. Its default camera format
 on macOS is 1280 × 704 at 30 fps.
 
 ```swift
@@ -229,7 +229,7 @@ let client = XmaxClient(configuration: XmaxConfiguration(
 
 // Initialize the realtime manager
 let realtime = client.createRealtimeManager(
-    options: RealtimeConfiguration(model: .x2_1)
+    options: RealtimeConfiguration(model: .x2_2)
 )
 
 // Create the video view
@@ -238,7 +238,7 @@ view.addSubview(videoView)
 
 // Create a camera stream and bind the preview
 let localStream = try await realtime.createLocalCameraStream(
-    videoFormat: .resolution1920x1080,
+    videoFormat: .ratio16x9,
     camera: .position(.front)
 )
 videoView.localTrack = localStream.videoTrack

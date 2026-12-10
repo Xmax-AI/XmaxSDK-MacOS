@@ -11,7 +11,7 @@
 
 import AppKit
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 @MainActor
 final class XmaxRealtimeConnectionManagerTests: XCTestCase {
@@ -28,8 +28,7 @@ final class XmaxRealtimeConnectionManagerTests: XCTestCase {
             fps: 24
         )
 
-        let stream = try await components.manager.connect(
-            model: .x2_1,
+        let stream = try await components.manager.connect(modelID: "x2.1",
             videoFormat: format,
             includeLocalAudio: true,
             isCurrent: { true },
@@ -58,7 +57,7 @@ final class XmaxRealtimeConnectionManagerTests: XCTestCase {
         XCTAssertEqual(
             sessionService.calls,
             [
-                .createSession(.x2_1)
+                .createSession("x2.1")
             ]
         )
         let track = try XCTUnwrap(stream.videoTrack)
@@ -71,11 +70,10 @@ final class XmaxRealtimeConnectionManagerTests: XCTestCase {
         let service = RealtimeSessionServicingStub(session: session)
         let components = makeManager(sessionService: service)
         let manager = components.manager
-        _ = try await manager.connect(
-            model: .x2_1, videoFormat: videoFormat, includeLocalAudio: false,
+        _ = try await manager.connect(modelID: "x2.1", videoFormat: videoFormat, includeLocalAudio: false,
             isCurrent: { true }, onHeartbeatFailure: { _, _ in }
         )
-        XCTAssertEqual(service.calls, [.createSession(.x2_1)])
+        XCTAssertEqual(service.calls, [.createSession("x2.1")])
         let lifecycle = XmaxRealtimeLifecycleManager(
             errorManager: XmaxRealtimeErrorManager(),
             cleanup: { _, _ in .init() },
@@ -90,7 +88,7 @@ final class XmaxRealtimeConnectionManagerTests: XCTestCase {
                 RealtimeState(connectionState: .generating, sessionID: "session-id", taskID: "task"),
                 token: token
             )
-            XCTAssertEqual(service.calls, [.createSession(.x2_1)], "Staged completion cannot start heartbeats")
+            XCTAssertEqual(service.calls, [.createSession("x2.1")], "Staged completion cannot start heartbeats")
         }
         await manager.startHeartbeat(sessionID: "session-id")
         let heartbeats = service.calls.compactMap { call -> Int? in
@@ -111,8 +109,7 @@ final class XmaxRealtimeConnectionManagerTests: XCTestCase {
             rtcManager: rtcManager,
             sessionService: RealtimeSessionServicingStub(session: session)
         )
-        let stream = try await components.manager.connect(
-            model: .x2_1,
+        let stream = try await components.manager.connect(modelID: "x2.1",
             videoFormat: videoFormat,
             includeLocalAudio: false,
             isCurrent: { true },
@@ -162,8 +159,7 @@ final class XmaxRealtimeConnectionManagerTests: XCTestCase {
             rtcManager: rtcManager,
             sessionService: sessionService
         )
-        let stream = try await components.manager.connect(
-            model: .x2_1,
+        let stream = try await components.manager.connect(modelID: "x2.1",
             videoFormat: videoFormat,
             includeLocalAudio: true,
             isCurrent: { true },
@@ -180,7 +176,7 @@ final class XmaxRealtimeConnectionManagerTests: XCTestCase {
         XCTAssertEqual(
             sessionService.calls,
             [
-                .createSession(.x2_1),
+                .createSession("x2.1"),
                 .stopHeartbeat,
                 .closeSession("session-id")
             ]
@@ -196,8 +192,7 @@ final class XmaxRealtimeConnectionManagerTests: XCTestCase {
         let failure = XmaxError(code: .networkError, message: "Session closure failed")
         let service = RealtimeSessionServicingStub(session: session, closeError: failure)
         let components = makeManager(rtcManager: rtc, sessionService: service)
-        let remote = try await components.manager.connect(
-            model: .x2_1, videoFormat: videoFormat, includeLocalAudio: true,
+        let remote = try await components.manager.connect(modelID: "x2.1", videoFormat: videoFormat, includeLocalAudio: true,
             isCurrent: { true }, onHeartbeatFailure: { _, _ in }
         )
         do {
@@ -233,8 +228,7 @@ final class XmaxRealtimeConnectionManagerTests: XCTestCase {
             _ = await iterator.next()
         })
         let components = makeManager(rtcManager: rtc, sessionService: service)
-        _ = try await components.manager.connect(
-            model: .x2_1, videoFormat: videoFormat, includeLocalAudio: false,
+        _ = try await components.manager.connect(modelID: "x2.1", videoFormat: videoFormat, includeLocalAudio: false,
             isCurrent: { true }, onHeartbeatFailure: { _, _ in }
         )
         var completed = false
@@ -267,8 +261,7 @@ final class XmaxRealtimeConnectionManagerTests: XCTestCase {
         )
 
         do {
-            _ = try await components.manager.connect(
-                model: .x2_1,
+            _ = try await components.manager.connect(modelID: "x2.1",
                 videoFormat: videoFormat,
                 targetSize: CGSize(width: 702, height: 1242),
                 includeLocalAudio: false,
@@ -289,7 +282,7 @@ final class XmaxRealtimeConnectionManagerTests: XCTestCase {
         XCTAssertEqual(
             sessionService.calls,
             [
-                .createSession(.x2_1),
+                .createSession("x2.1"),
                 .stopHeartbeat,
                 .closeSession("session-id")
             ]
@@ -319,8 +312,7 @@ final class XmaxRealtimeConnectionManagerTests: XCTestCase {
         )
 
         do {
-            _ = try await components.manager.connect(
-                model: .x2_1,
+            _ = try await components.manager.connect(modelID: "x2.1",
                 videoFormat: videoFormat,
                 includeLocalAudio: false,
                 isCurrent: { false },
@@ -341,7 +333,7 @@ final class XmaxRealtimeConnectionManagerTests: XCTestCase {
         XCTAssertEqual(
             sessionService.calls,
             [
-                .createSession(.x2_1),
+                .createSession("x2.1"),
                 .closeSession("session-id")
             ]
         )
@@ -351,8 +343,7 @@ final class XmaxRealtimeConnectionManagerTests: XCTestCase {
         let components = makeManager(
             sessionService: RealtimeSessionServicingStub(session: session)
         )
-        let stream = try await components.manager.connect(
-            model: .x2_1,
+        let stream = try await components.manager.connect(modelID: "x2.1",
             videoFormat: videoFormat,
             includeLocalAudio: false,
             isCurrent: { true },

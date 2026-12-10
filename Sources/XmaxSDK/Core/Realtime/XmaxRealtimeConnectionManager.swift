@@ -120,7 +120,7 @@ actor XmaxRealtimeConnectionManager {
     /// Creates a server session, joins RTC, publishes local streams, and returns the registered remote stream.
     ///
     /// - Parameters:
-    ///   - model: The generation model for this session.
+    ///   - modelID: The service model identifier for this session.
     ///   - videoFormat: The generation video format used to initialize remote tracks.
     ///   - targetSize: The return video dimensions; `nil` uses generation dimensions.
     ///   - includeLocalAudio: Whether to publish local audio.
@@ -133,7 +133,7 @@ actor XmaxRealtimeConnectionManager {
     ///
     /// - Throws: An error on session creation, RTC join, or local publication failure, or connection cancellation.
     func connect(
-        model: RealtimeModel,
+        modelID: String,
         videoFormat: RealtimeVideoFormat,
         targetSize: CGSize? = nil,
         includeLocalAudio: Bool,
@@ -148,7 +148,7 @@ actor XmaxRealtimeConnectionManager {
         do {
             connectionStartedAt = .now
             timing.beginSessionCreation()
-            session = try await sessionService.createSession(model: model)
+            session = try await sessionService.createSession(modelID: modelID)
             timing.finishSessionCreation()
             try Self.ensureCurrent(isCurrent)
             guard let session,
@@ -275,7 +275,7 @@ extension XmaxRealtimeConnectionManager {
         try ensureCurrent()
         let quality = streamController.prepareQuality(
             baseline: baseline,
-            model: options.model.rawValue,
+            model: options.requestedModelID,
             minimumInputPixels: options.model.minimumInputPixels,
             isAdaptiveQualityEnabled: options.isAdaptiveQualityEnabled
         )

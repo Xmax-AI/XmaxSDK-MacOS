@@ -10,11 +10,15 @@
 //
 
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class RealtimeModelTests: XCTestCase {
     func testSupportedRealtimeModels() {
-        XCTAssertEqual(RealtimeModel.allCases, [.x2_1, .x2_1_flash])
+        XCTAssertEqual(RealtimeModel.allCases, [.x2_1, .x2_1_flash, .x2_2, .x2_2_flash])
+        XCTAssertEqual(RealtimeModel.allCases.map(\.rawValue), ["x2.1", "x2.1-flash", "x2.2", "x2.2-flash"])
+        for model in RealtimeModel.allCases {
+            XCTAssertEqual(RealtimeModel(rawValue: model.rawValue), model)
+        }
         XCTAssertNil(RealtimeModel(rawValue: "x2.0"))
         XCTAssertNil(RealtimeModel(rawValue: "x2.1.1-preview-cn"))
         XCTAssertNil(RealtimeModel(rawValue: "x2.1.1-preview-us"))
@@ -40,7 +44,7 @@ final class RealtimeModelTests: XCTestCase {
     func testX21FlashCameraFormatsAndInputLimits() {
         let model = RealtimeModel.x2_1_flash
         XCTAssertEqual(model.rawValue, "x2.1-flash")
-        XCTAssertEqual(model.displayName, "X2.1 Flash")
+        XCTAssertEqual(model.displayName, "X2.1-Flash")
         XCTAssertEqual(model.defaultFrameRate, 30)
         XCTAssertEqual(model.minimumInputPixels, 200000)
         XCTAssertEqual(model.maximumInputPixels, 921600)
@@ -53,6 +57,52 @@ final class RealtimeModelTests: XCTestCase {
             RealtimeVideoFormat(width: 1024, height: 768, fps: 30),
             RealtimeVideoFormat(width: 768, height: 1024, fps: 30)
         ])
+    }
+
+    func testX22ModelUsesStandardFormatsAndInputLimits() {
+        let model = RealtimeModel.x2_2
+        XCTAssertEqual(model.rawValue, "x2.2")
+        XCTAssertEqual(model.displayName, "X2.2")
+        XCTAssertEqual(model.supportedVideoFormats, RealtimeModel.x2_1.supportedVideoFormats)
+        XCTAssertEqual(model.maximumInputPixels, 2_100_000)
+        XCTAssertEqual(model.defaultCameraVideoFormat, RealtimeVideoFormat(width: 1920, height: 1080, fps: 30))
+        XCTAssertEqual(RealtimeConfiguration(model: model).model, model)
+    }
+
+    func testX22FlashModelUsesFlashFormatsAndInputLimits() {
+        let model = RealtimeModel.x2_2_flash
+        XCTAssertEqual(model.rawValue, "x2.2-flash")
+        XCTAssertEqual(model.displayName, "X2.2-Flash")
+        XCTAssertEqual(model.supportedVideoFormats, RealtimeModel.x2_1_flash.supportedVideoFormats)
+        XCTAssertEqual(model.maximumInputPixels, 921_600)
+        XCTAssertEqual(model.defaultCameraVideoFormat, RealtimeVideoFormat(width: 1280, height: 704, fps: 30))
+        XCTAssertEqual(RealtimeConfiguration(model: model).model, model)
+    }
+
+    func testAllModelsKeepFrameRateAlignmentAndInputBounds() {
+        for model in RealtimeModel.allCases {
+            XCTAssertEqual(model.minimumInputPixels, 200_000)
+            XCTAssertEqual(model.inputSizeAlignment, 32)
+            XCTAssertEqual(model.defaultFrameRate, 30)
+            XCTAssertTrue(model.supportedVideoFormats.contains(model.defaultCameraVideoFormat))
+            for format in model.supportedVideoFormats {
+                XCTAssertEqual(format.fps, 30)
+                XCTAssertTrue((model.minimumInputPixels...model.maximumInputPixels).contains(format.width * format.height))
+            }
+        }
+    }
+
+    func testCameraRatiosResolveToEachModelsDimensions() throws {
+        let standard = [[1920, 1080], [1080, 1920], [1408, 1408], [1152, 1536], [1536, 1152]]
+        let flash = [[1280, 704], [704, 1280], [960, 960], [768, 1024], [1024, 768]]
+        let cases: [(RealtimeModel, [[Int]])] = [
+            (.x2_1, standard), (.x2_1_flash, flash), (.x2_2, standard), (.x2_2_flash, flash)
+        ]
+        XCTAssertEqual(RealtimeCameraRatio.allCases.count, 5)
+        for (model, expected) in cases {
+            let formats = try RealtimeCameraRatio.allCases.map(model.resolveCameraFormat)
+            XCTAssertEqual(formats.map { [$0.width, $0.height, $0.fps] }, expected.map { $0 + [30] })
+        }
     }
 
     func testContextNormalizesPromptAndReferencePath() {

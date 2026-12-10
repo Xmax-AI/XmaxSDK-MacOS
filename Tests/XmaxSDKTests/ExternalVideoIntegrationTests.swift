@@ -7,7 +7,7 @@
 import CoreMedia
 import CoreVideo
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 @MainActor
 final class ExternalVideoIntegrationTests: XCTestCase {
@@ -229,6 +229,12 @@ final class ExternalVideoIntegrationTests: XCTestCase {
         let before = await manager.currentState
         let signalingCount = rtc.calls.filter { if case .sendRoomMessage = $0 { true } else { false } }.count
 
+        try await manager.setCameraRotation(rotation: .rotation90)
+        let rotated = await manager.currentState
+        XCTAssertEqual(rotated, before)
+        XCTAssertEqual(capture.rotation, .rotation90)
+        XCTAssertTrue(camera.currentTrack === local.videoTrack)
+
         try await manager.switchMicrophone(to: "usb-input")
         XCTAssertEqual(permissions.microphoneRequestCount, 0)
         XCTAssertFalse(microphone.calls.contains(.start))
@@ -240,7 +246,7 @@ final class ExternalVideoIntegrationTests: XCTestCase {
         XCTAssertEqual(after, before)
         XCTAssertEqual(after.connectionState, .generating)
         XCTAssertTrue(camera.currentTrack === local.videoTrack)
-        XCTAssertEqual(capture.calls, [.start("camera")])
+        XCTAssertEqual(capture.calls, [.start("camera"), .setRotation(.rotation90)])
         XCTAssertTrue(microphone.calls.contains(.select("usb-input")))
         XCTAssertTrue(microphone.calls.contains(.select(nil)))
         XCTAssertEqual(rtc.calls.filter { if case .sendRoomMessage = $0 { true } else { false } }.count, signalingCount)
@@ -738,59 +744,105 @@ final class ExternalVideoIntegrationTests: XCTestCase {
         let components = makeComponents(rtc: rtc, camera: camera, mediaService: service)
         let manager: any XmaxRealtimeManaging = components.manager
         let initial = RealtimeModel.x2_1.defaultCameraVideoFormat
-        let missing = await manager.currentCameraVideoFormat
+        let missing = await manager.currentCameraFormat
         XCTAssertNil(missing)
         let local = try await manager.createLocalCameraStream(videoFormat: initial)
         let track = try XCTUnwrap(local.videoTrack)
-        let next = RealtimeVideoFormat(width: 1080, height: 1920, fps: 24)
-        do { try await manager.updateCameraFormat(next); XCTFail("Expected preview readiness requirement") }
+        let next = RealtimeVideoFormat(
+            width: 1080, height: 1920, fps: 24,
+            minimumBitrate: 1000, maximumBitrate: 3000, encoderPreference: .maintainQuality
+        )
+        do { try await manager.updateCameraFormat(videoFormat: next); XCTFail("Expected preview readiness requirement") }
         catch { XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration) }
         let view = XmaxRealtimeVideoView()
         try VideoRenderRegistry.binding(for: track)?.attach(to: view, contentMode: .fit)
         try await waitUntil { await manager.currentState.connectionState == .ready }
-        try await manager.updateCameraFormat(next)
-        let applied = await manager.currentCameraVideoFormat
-        let preset = await manager.currentCameraFormat
+        try await manager.updateCameraFormat(videoFormat: next)
+        let applied = await manager.currentCameraFormat
         XCTAssertEqual(applied, next)
-        XCTAssertEqual(preset, .resolution1080x1920)
         XCTAssertTrue(camera.currentTrack === track)
         do {
-            try await manager.updateCameraFormat(RealtimeVideoFormat(width: 1920, height: 1024, fps: 30))
+            try await manager.updateCameraFormat(videoFormat: RealtimeVideoFormat(width: 1920, height: 1024, fps: 30))
             XCTFail("Expected unsupported camera dimensions")
         }
         catch { XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration) }
         XCTAssertEqual(track.videoFormat, next)
-        try await manager.updateCameraFormat(.resolution1408x1408)
-        XCTAssertEqual(track.videoFormat, RealtimeVideoFormat(width: 1408, height: 1408, fps: 24))
+        try await manager.updateCameraFormat(videoFormat: .ratio1x1)
+        XCTAssertEqual(track.videoFormat, RealtimeVideoFormat(
+            width: 1408, height: 1408, fps: 24,
+            minimumBitrate: 1000, maximumBitrate: 3000, encoderPreference: .maintainQuality
+        ))
         _ = try await manager.connect(localStream: local)
         let callsBefore = rtc.calls.count
-        do { try await manager.updateCameraFormat(initial); XCTFail("Expected connected format rejection") }
+        do { try await manager.updateCameraFormat(videoFormat: initial); XCTFail("Expected connected format rejection") }
+        catch { XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration) }
+        do { try await manager.updateCameraFormat(videoFormat: .ratio16x9); XCTFail("Expected connected ratio rejection") }
         catch { XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration) }
         XCTAssertEqual(rtc.calls.count, callsBefore)
         await manager.disconnect()
-        try await manager.updateCameraFormat(initial)
+        try await manager.updateCameraFormat(videoFormat: initial)
         XCTAssertEqual(track.videoFormat, initial)
         XCTAssertTrue(camera.currentTrack === track)
         await manager.close()
-        let stopped = await manager.currentCameraVideoFormat
+        let stopped = await manager.currentCameraFormat
         XCTAssertNil(stopped)
+    }
+
+    func testRatioUpdatesUseModelDimensionsAndPreserveCameraSettings() async throws {
+        for model in [RealtimeModel.x2_2, .x2_2_flash] {
+            let device = CameraDevice(id: "usb", name: "USB", isDefault: true, position: .unspecified)
+            let capture = CameraCaptureControllingStub(devices: [device], automaticallyReady: true)
+            let mediaService = MediaService(model: model)
+            let camera = CameraController(
+                rtcManager: RtcManagingStub(), permissionManager: PermissionManagingStub(), mediaService: mediaService,
+                cameraCapture: capture, microphoneCapture: MicrophoneCaptureControllingStub()
+            )
+            let components = makeComponents(
+                camera: camera, mediaService: mediaService, options: RealtimeConfiguration(model: model)
+            )
+            let manager: any XmaxRealtimeManaging = components.manager
+            let startingDimensions = try model.resolveCameraFormat(.ratio4x3)
+            let initial = RealtimeVideoFormat(
+                width: startingDimensions.width, height: startingDimensions.height, fps: 24,
+                minimumBitrate: 1000, maximumBitrate: 3000, encoderPreference: .maintainQuality
+            )
+            let local = try await manager.createLocalCameraStream(videoFormat: initial)
+            let track = try XCTUnwrap(local.videoTrack)
+            let view = XmaxRealtimeVideoView()
+            try VideoRenderRegistry.binding(for: track)?.attach(to: view, contentMode: .fit)
+            try await waitUntil { await manager.currentState.connectionState == .ready }
+
+            for ratio in RealtimeCameraRatio.allCases {
+                let dimensions = try model.resolveCameraFormat(ratio)
+                try await manager.updateCameraFormat(videoFormat: ratio)
+                let current = await manager.currentCameraFormat
+                XCTAssertEqual(current, RealtimeVideoFormat(
+                    width: dimensions.width, height: dimensions.height, fps: 24,
+                    minimumBitrate: 1000, maximumBitrate: 3000, encoderPreference: .maintainQuality
+                ))
+                XCTAssertTrue(camera.currentTrack === track)
+                XCTAssertEqual(capture.calls.last, .updateFormat(
+                    try VideoFormat(width: dimensions.width, height: dimensions.height, pixelFormat: .nv12),
+                    24
+                ))
+            }
+            await manager.close()
+        }
     }
 
     func testExternalInputDoesNotExposeOrAcceptCameraFormatControls() async throws {
         let components = makeComponents()
         _ = try await components.manager.createExternalVideoStream(source: ExternalSourceStub())
-        let format = await components.manager.currentCameraVideoFormat
-        let preset = await components.manager.currentCameraFormat
+        let format = await components.manager.currentCameraFormat
         XCTAssertNil(format)
-        XCTAssertNil(preset)
         do {
-            try await components.manager.updateCameraFormat(.resolution1920x1080)
+            try await components.manager.updateCameraFormat(videoFormat: .ratio16x9)
             XCTFail("Expected camera-only format control")
         } catch { XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration) }
         await components.manager.close()
     }
 
-    func testCameraCreationAcceptsWebOptionOrderAndKeepsTargetSeparateFromCapture() async throws {
+    func testCameraCreationAcceptsIOSOptionOrderAndAppliesRotation() async throws {
         let capture = CameraCaptureControllingStub(devices: [
             CameraDevice(id: "camera", name: "Camera", isDefault: true, position: .front)
         ])
@@ -801,13 +853,11 @@ final class ExternalVideoIntegrationTests: XCTestCase {
         )
         let components = makeComponents(camera: camera)
         let manager: any XmaxRealtimeManaging = components.manager
-        let input = CameraCaptureFormat(width: 1280, height: 720, fps: 60)
         let local = try await manager.createLocalCameraStream(
-            videoFormat: .resolution1080x1920,
-            captureFormat: input,
+            videoFormat: .ratio9x16,
             camera: .position(.front),
             microphone: .disabled,
-            rotation: .degrees90,
+            rotation: .rotation90,
             mirror: false,
             warmupMs: 0
         )
@@ -816,8 +866,7 @@ final class ExternalVideoIntegrationTests: XCTestCase {
         })
         XCTAssertEqual(capture.outputFormat?.width, 1080)
         XCTAssertEqual(capture.outputFormat?.height, 1920)
-        XCTAssertEqual(capture.captureFormat, input)
-        XCTAssertEqual(capture.rotation, .degrees90)
+        XCTAssertEqual(capture.rotation, .rotation90)
         XCTAssertEqual(capture.mirrors, [false])
         await manager.close()
     }
@@ -865,7 +914,7 @@ final class ExternalVideoIntegrationTests: XCTestCase {
                 )
             case 4:
                 _ = try await manager.createLocalCameraStream(
-                    videoFormat: .resolution1920x1080,
+                    videoFormat: .ratio16x9,
                     microphone: .device(id: "usb-input"),
                     mirror: true
                 )
@@ -931,7 +980,7 @@ final class ExternalVideoIntegrationTests: XCTestCase {
         await manager.close()
     }
 
-    func testPredefinedCameraFormatsSupportEveryModelAndKeepLandscapeDefault() async throws {
+    func testCameraRatiosResolveForEveryModelAndKeepLandscapeDefault() async throws {
         for model in RealtimeModel.allCases {
             let rtc = RtcManagingStub()
             let device = CameraDevice(id: "usb", name: "USB", isDefault: true, position: .unspecified)
@@ -943,15 +992,15 @@ final class ExternalVideoIntegrationTests: XCTestCase {
             )
             let components = makeComponents(rtc: rtc, camera: camera, options: RealtimeConfiguration(model: model))
             let manager: any XmaxRealtimeManaging = components.manager
-            for expected in model.supportedVideoFormats {
-                let preset = try XCTUnwrap(RealtimeCameraFormat.allCases.first { $0.size == expected.size })
+            for ratio in RealtimeCameraRatio.allCases {
+                let expected = try model.resolveCameraFormat(ratio)
                 let local = try await manager.createLocalCameraStream(
-                    videoFormat: preset, camera: .device(id: "usb"), microphone: .systemDefault
+                    videoFormat: ratio, camera: .device(id: "usb"), microphone: .systemDefault
                 )
                 XCTAssertEqual(local.videoTrack?.videoFormat, expected)
                 XCTAssertEqual(local.videoTrack?.device, device)
-                let currentPreset = await manager.currentCameraFormat
-                XCTAssertEqual(currentPreset, preset)
+                let currentFormat = await manager.currentCameraFormat
+                XCTAssertEqual(currentFormat, expected)
                 XCTAssertTrue(camera.useMicrophone)
                 try await manager.stopLocalCameraStream()
             }

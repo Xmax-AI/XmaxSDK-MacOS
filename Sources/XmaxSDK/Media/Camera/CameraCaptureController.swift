@@ -26,11 +26,8 @@ final class CameraCaptureController: NSObject, CameraCaptureControlling, @unchec
     private var videoFormat: VideoFormat?
     private var frameRate = 0
 
-    /// Preferred native camera dimensions and frame rate before software processing.
-    private var captureFormat: CameraCaptureFormat?
-
     /// Clockwise rotation applied to upright camera pixels before mirroring.
-    private var rotation = CameraRotation.degrees0
+    private var rotation = RealtimeCameraRotation.rotation0
 
     /// Whether to reflect the final output pixels horizontally.
     private var mirror = false
@@ -76,7 +73,6 @@ final class CameraCaptureController: NSObject, CameraCaptureControlling, @unchec
     /// - Parameters:
     ///   - videoFormat: The output pixel format and dimensions.
     ///   - frameRate: The target output frame rate.
-    ///   - captureFormat: Preferred native input dimensions and frame rate before processing.
     ///   - deviceID: The target camera device identifier.
     ///   - rotation: Clockwise rotation applied after normalizing the camera orientation.
     ///   - mirror: Whether to reflect the output horizontally after rotation.
@@ -87,9 +83,8 @@ final class CameraCaptureController: NSObject, CameraCaptureControlling, @unchec
     func start(
         videoFormat: VideoFormat,
         frameRate: Int,
-        captureFormat: CameraCaptureFormat? = nil,
         deviceID: String,
-        rotation: CameraRotation = .degrees0,
+        rotation: RealtimeCameraRotation = .rotation0,
         mirror: Bool = false,
         frameListener: @escaping MediaVideoFrameListener,
         previewReadyListener: @escaping @Sendable () -> Void,
@@ -113,9 +108,7 @@ final class CameraCaptureController: NSObject, CameraCaptureControlling, @unchec
                     self.videoFormat = videoFormat
                     let captureID = UUID()
                     self.captureID = captureID
-                    try captureFormat?.validate()
                     self.frameRate = frameRate
-                    self.captureFormat = captureFormat
                     self.rotation = rotation
                     self.mirror = mirror
                     self.frameListener = frameListener
@@ -232,6 +225,33 @@ final class CameraCaptureController: NSObject, CameraCaptureControlling, @unchec
             captureQueue.async { [self] in
                 stopCapture()
                 continuation.resume()
+            }
+        }
+    }
+
+    /// Changes subsequent frame rotation without replacing capture or its callbacks.
+    func setRotation(
+        _ rotation: RealtimeCameraRotation
+    ) async throws {
+        try Task.checkCancellation()
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            captureQueue.async { [self] in
+                guard self.videoFormat != nil, let device = input?.device else {
+                    continuation.resume(throwing: Self.cameraError("Camera capture is not running"))
+                    return
+                }
+                let previous = self.rotation
+                self.rotation = rotation
+                do {
+                    try configureFormat(on: device)
+                    outputPool = nil
+                    nextFrameTimestampUs = nil
+                    continuation.resume()
+                } catch {
+                    self.rotation = previous
+                    try? configureFormat(on: device)
+                    continuation.resume(throwing: error)
+                }
             }
         }
     }
@@ -389,9 +409,9 @@ private extension CameraCaptureController {
     /// Selects camera input nearest to the requested dimensions and frame rate.
     func configureFormat(on device: AVCaptureDevice) throws {
         guard let videoFormat else { throw Self.cameraError("Camera output format is unavailable") }
-        let width = captureFormat?.width ?? (rotation.swapsDimensions ? videoFormat.height : videoFormat.width)
-        let height = captureFormat?.height ?? (rotation.swapsDimensions ? videoFormat.width : videoFormat.height)
-        let fps = captureFormat?.fps ?? Double(frameRate)
+        let width = rotation.swapsDimensions ? videoFormat.height : videoFormat.width
+        let height = rotation.swapsDimensions ? videoFormat.width : videoFormat.height
+        let fps = Double(frameRate)
         let selected = device.formats.compactMap { format -> (
             format: AVCaptureDevice.Format, distance: Double, duration: CMTime, rateDistance: Double
         )? in
@@ -539,8 +559,7 @@ private extension CameraCaptureController {
         frameRate = 0
         lastTimestampUs = nil
         nextFrameTimestampUs = nil
-        captureFormat = nil
-        rotation = .degrees0
+        rotation = .rotation0
         mirror = false
         hasReportedFrameError = false
     }

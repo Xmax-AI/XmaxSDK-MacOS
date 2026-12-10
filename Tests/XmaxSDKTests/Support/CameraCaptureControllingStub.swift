@@ -5,7 +5,7 @@
 //
 
 import Foundation
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class CameraCaptureControllingStub: CameraCaptureControlling, @unchecked Sendable {
 
@@ -13,6 +13,7 @@ final class CameraCaptureControllingStub: CameraCaptureControlling, @unchecked S
         case start(String)
         case switchCamera(String)
         case updateFormat(VideoFormat, Int)
+        case setRotation(RealtimeCameraRotation)
         case stop
     }
 
@@ -29,8 +30,7 @@ final class CameraCaptureControllingStub: CameraCaptureControlling, @unchecked S
     private let lock = NSLock()
     private var recordedCalls: [Call] = []
     private(set) var outputFormat: VideoFormat?
-    private(set) var captureFormat: CameraCaptureFormat?
-    private(set) var rotation: CameraRotation?
+    private(set) var rotation: RealtimeCameraRotation?
     private(set) var mirrors: [Bool] = []
     private var previewReadyListener: (@Sendable () -> Void)?
     private var videoFrameListener: MediaVideoFrameListener?
@@ -60,9 +60,8 @@ final class CameraCaptureControllingStub: CameraCaptureControlling, @unchecked S
     func start(
         videoFormat: VideoFormat,
         frameRate: Int,
-        captureFormat: CameraCaptureFormat?,
         deviceID: String,
-        rotation: CameraRotation,
+        rotation: RealtimeCameraRotation,
         mirror: Bool,
         frameListener: @escaping MediaVideoFrameListener,
         previewReadyListener: @escaping @Sendable () -> Void,
@@ -71,7 +70,6 @@ final class CameraCaptureControllingStub: CameraCaptureControlling, @unchecked S
         lock.withLock {
             recordedCalls.append(.start(deviceID))
             outputFormat = videoFormat
-            self.captureFormat = captureFormat
             self.rotation = rotation
             mirrors.append(mirror)
             self.previewReadyListener = previewReadyListener
@@ -92,6 +90,13 @@ final class CameraCaptureControllingStub: CameraCaptureControlling, @unchecked S
         lock.withLock { recordedCalls.append(.updateFormat(videoFormat, frameRate)) }
         await updateHandler?()
         if let updateError { throw updateError }
+    }
+
+    func setRotation(_ rotation: RealtimeCameraRotation) async throws {
+        lock.withLock {
+            recordedCalls.append(.setRotation(rotation))
+            self.rotation = rotation
+        }
     }
 
     func stop() async {

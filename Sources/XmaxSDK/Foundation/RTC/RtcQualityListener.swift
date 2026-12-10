@@ -9,7 +9,8 @@
 //
 
 /// Neutral RTC network quality levels.
-enum RtcQualityLevel: Int, CaseIterable, Sendable {
+@_spi(RTCAdapter)
+public enum RtcQualityLevel: Int, CaseIterable, Sendable {
 
     /// No quality rating is available.
     case unknown

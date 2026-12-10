@@ -11,7 +11,7 @@
 
 import AgoraRtcKit
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class RtcQualityConverterTests: XCTestCase {
     func testUplinkUsesActualMeasurements() {

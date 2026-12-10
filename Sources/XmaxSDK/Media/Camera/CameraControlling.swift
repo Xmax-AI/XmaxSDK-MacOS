@@ -43,17 +43,16 @@ protocol CameraControlling: Sendable {
         _ handler: CameraPreviewReadyHandler?
     )
 
-    /// Creates camera capture with independent input preferences and shared output processing.
+    /// Creates camera capture with shared output processing.
     ///
     /// - Throws: An error on invalid options, denied permission, conflicting media, or capture failure.
     func createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
-        captureFormat: CameraCaptureFormat?,
-        camera: RealtimeCamera,
+        camera: RealtimeCamera?,
         useMicrophone: Bool,
-        rotation: CameraRotation,
+        rotation: RealtimeCameraRotation,
         mirror: Bool?,
-        warmupMs: Double
+        warmupMs: Int64
     ) async throws -> RealtimeMediaStream
 
     /// Waits for the configured camera warmup before publishing, rejecting cancellation or replaced capture.
@@ -86,6 +85,11 @@ protocol CameraControlling: Sendable {
     /// Updates camera dimensions, frame rate, and encoding settings without replacing its track.
     func updateVideoFormat(
         _ videoFormat: RealtimeVideoFormat
+    ) async throws
+
+    /// Applies rotation to the active camera without replacing its track.
+    func setCameraRotation(
+        rotation: RealtimeCameraRotation
     ) async throws
 
     /// Switches to the specified camera device while retaining the current video track.

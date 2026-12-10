@@ -80,26 +80,13 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     }
 
     /// The camera's resolved media format, or `nil` for other input sources.
-    var currentCameraVideoFormat: RealtimeVideoFormat? {
+    var currentCameraFormat: RealtimeVideoFormat? {
         get async {
             guard let track = await mediaController.currentTrack, track.device != nil else {
                 return nil
             }
 
             return track.videoFormat
-        }
-    }
-
-    /// The predefined format matching camera dimensions, independent of frame rate or encoding level.
-    var currentCameraFormat: RealtimeCameraFormat? {
-        get async {
-            guard let format = await currentCameraVideoFormat else {
-                return nil
-            }
-
-            return RealtimeCameraFormat.allCases.first {
-                $0.size == format.size
-            }
         }
     }
 
@@ -336,17 +323,23 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     /// Creates a local camera stream and starts preview.
     func createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
-        captureFormat: CameraCaptureFormat?,
-        camera: RealtimeCamera,
+        camera: RealtimeCamera?,
         microphone: RealtimeMicrophone,
-        rotation: CameraRotation,
+        rotation: RealtimeCameraRotation,
         mirror: Bool?,
-        warmupMs: Double
+        warmupMs: Int64
     ) async throws -> RealtimeMediaStream {
-        try await createLocalMediaStream(source: .camera) { [self] token in
+        guard warmupMs >= 0 else {
+            throw XmaxError(
+                code: .invalidConfiguration,
+                message: "Camera warmup must be nonnegative"
+            )
+        }
+        try videoFormat.validateForGeneration()
+
+        return try await createLocalMediaStream(source: .camera) { [self] token in
             let stream = try await mediaController.createLocalCameraStream(
                 videoFormat: videoFormat,
-                captureFormat: captureFormat,
                 camera: camera,
                 microphone: microphone,
                 rotation: rotation,
@@ -358,9 +351,20 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
         }
     }
 
+    /// Applies camera rotation without restarting the connection or generation task.
+    func setCameraRotation(
+        rotation: RealtimeCameraRotation
+    ) async throws {
+        try await lifecycleManager.run(kind: .configuration) { [self] token in
+            try token.ensureCurrent()
+            try await mediaController.setCameraRotation(rotation: rotation)
+            try token.ensureCurrent()
+        }
+    }
+
     /// Updates a ready, disconnected camera format while preserving stream and view bindings.
     func updateCameraFormat(
-        _ videoFormat: RealtimeVideoFormat
+        videoFormat: RealtimeVideoFormat
     ) async throws {
         try await updateCameraFormat { _ in
             videoFormat
@@ -369,19 +373,20 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
 
     /// Updates camera dimensions while preserving frame rate and encoding settings.
     func updateCameraFormat(
-        _ preset: RealtimeCameraFormat
+        videoFormat: RealtimeCameraRatio
     ) async throws {
-        try await updateCameraFormat { current in
-            current.resized(
-                width: Int(preset.size.width),
-                height: Int(preset.size.height)
+        try await updateCameraFormat { [configuration] current in
+            let target = try configuration.model.resolveCameraFormat(videoFormat)
+            return current.resized(
+                width: target.width,
+                height: target.height
             )
         }
     }
 
     /// Applies a format change to a ready, disconnected camera.
     private func updateCameraFormat(
-        resolve: @escaping @Sendable (RealtimeVideoFormat) -> RealtimeVideoFormat
+        resolve: @escaping @Sendable (RealtimeVideoFormat) throws -> RealtimeVideoFormat
     ) async throws {
         try await lifecycleManager.run(kind: .media) { [self] token in
             try await ensureDisconnected(
@@ -389,7 +394,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
             )
 
             guard await lifecycleManager.currentState.connectionState == .ready,
-                let current = await currentCameraVideoFormat
+                let current = await currentCameraFormat
             else {
                 throw XmaxError(
                     code: .invalidConfiguration,
@@ -872,7 +877,7 @@ private extension XmaxRealtimeManager {
         let cameraWarmup = Task { try await mediaController.waitForCameraWarmup() }
         defer { cameraWarmup.cancel() }
         let remoteStream = try await connectionManager.connect(
-            model: configuration.model,
+            modelID: configuration.requestedModelID,
             videoFormat: videoFormat,
             targetSize: targetSize,
             includeLocalAudio: await mediaController.hasAudio,

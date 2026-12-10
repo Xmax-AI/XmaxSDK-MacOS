@@ -1,6 +1,6 @@
 import AppKit
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 @MainActor
 final class ExternalSourceStub: RealtimeExternalVideoSource {
@@ -19,7 +19,7 @@ final class ExternalSourceStub: RealtimeExternalVideoSource {
     var contentMode: VideoContentMode?
     var detachments = 0
 
-    init(videoFormat: RealtimeVideoFormat = RealtimeVideoFormat(width: 4, height: 4, fps: 60)) {
+    init(videoFormat: RealtimeVideoFormat = RealtimeVideoFormat(width: 4, height: 4, fps: 30)) {
         self.videoFormat = videoFormat
     }
 

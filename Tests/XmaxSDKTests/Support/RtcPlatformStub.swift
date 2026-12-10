@@ -11,7 +11,7 @@
 
 import Foundation
 
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 /// An RTC stub that does not create a vendor engine.
 final class RtcPlatformStub: RtcPlatform, @unchecked Sendable {

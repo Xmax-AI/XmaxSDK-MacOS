@@ -116,11 +116,7 @@ actor RoomController: RoomControlling {
         do {
             timing.beginRoomJoin()
             try await rtcManager.joinRoom(
-                configuration: RoomJoinConfiguration(
-                    roomID: connection.roomID,
-                    userID: connection.userID,
-                    token: connection.token
-                )
+                configuration: connection.room
             )
             timing.finishRoomJoin()
             try ensureActive()
@@ -134,7 +130,7 @@ actor RoomController: RoomControlling {
                 )
             }
 
-            state = .joined(userID: connection.userID)
+            state = .joined(userID: connection.room.userID)
             roomOperationID = operationID
             let expectedBotID = connection.botName?.trimmingCharacters(in: .whitespacesAndNewlines)
             botID = expectedBotID?.isEmpty == false ? expectedBotID : nil
@@ -147,7 +143,7 @@ actor RoomController: RoomControlling {
                     )
                 }
             }
-            heartbeat.start(userID: connection.userID)
+            heartbeat.start(userID: connection.room.userID)
         } catch {
             if case .joining(let currentID) = state,
                 currentID == operationID,

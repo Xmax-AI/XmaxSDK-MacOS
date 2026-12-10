@@ -51,17 +51,16 @@ protocol MediaControlling: Actor, InteractionControlling {
         _ handler: CameraPreviewReadyHandler?
     )
 
-    /// Creates camera capture with independent input preferences and shared output processing.
+    /// Creates camera capture with shared output processing.
     ///
     /// - Throws: An error on invalid options, denied permission, conflicting media, or capture failure.
     func createLocalCameraStream(
         videoFormat: RealtimeVideoFormat,
-        captureFormat: CameraCaptureFormat?,
-        camera: RealtimeCamera,
+        camera: RealtimeCamera?,
         microphone: RealtimeMicrophone,
-        rotation: CameraRotation,
+        rotation: RealtimeCameraRotation,
         mirror: Bool?,
-        warmupMs: Double
+        warmupMs: Int64
     ) async throws -> RealtimeMediaStream
 
     /// Waits for the configured camera warmup before publishing, rejecting cancellation or replaced capture.
@@ -117,7 +116,12 @@ protocol MediaControlling: Actor, InteractionControlling {
     /// does nothing without an active source.
     func stopLocalStream() async
 
-    /// Updates the disconnected camera while preserving its track and preview binding.
+    /// Changes active camera rotation while preserving its track and preview binding.
+    func setCameraRotation(
+        rotation: RealtimeCameraRotation
+    ) async throws
+
+    /// Updates the active camera format.
     func updateCameraFormat(
         _ videoFormat: RealtimeVideoFormat
     ) async throws

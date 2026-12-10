@@ -9,7 +9,7 @@ import CoreMedia
 import CoreVideo
 import QuartzCore
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 @MainActor
 final class XmaxRealtimeVideoViewFadeInTests: XCTestCase {

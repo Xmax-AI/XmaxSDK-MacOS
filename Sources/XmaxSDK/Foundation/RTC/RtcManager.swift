@@ -13,6 +13,9 @@ import Foundation
 /// Manages RTC leases, connection waits, cancellation, and event validity.
 final class RtcManager: RtcManaging, @unchecked Sendable {
 
+    /// The selected RTC transport.
+    private let provider: RtcProvider
+
     /// The default room join timeout, in nanoseconds.
     static let joinTimeoutNanoseconds: UInt64 = 15000000000
 
@@ -51,10 +54,12 @@ final class RtcManager: RtcManaging, @unchecked Sendable {
 
     /// Creates an RTC manager with a room join timeout.
     init(
+        provider: RtcProvider = .agora,
         engineManager: RtcEngineManager = .shared,
         joinTimeoutNanoseconds: UInt64 = RtcManager.joinTimeoutNanoseconds
     ) {
         self.engineManager = engineManager
+        self.provider = provider
         joinTimeout = joinTimeoutNanoseconds
     }
 
@@ -79,7 +84,7 @@ final class RtcManager: RtcManaging, @unchecked Sendable {
             let initialization = Initialization(
                 id: UUID(),
                 task: Task {
-                    try await engineManager.acquire()
+                    try await engineManager.acquire(provider: provider)
                 },
                 waiterIDs: [waiterID]
             )
@@ -207,6 +212,12 @@ final class RtcManager: RtcManaging, @unchecked Sendable {
     func joinRoom(
         configuration: RoomJoinConfiguration
     ) async throws {
+        guard configuration.provider == provider else {
+            throw XmaxError(
+                code: .sessionError,
+                message: "RTC room provider does not match the configured provider"
+            )
+        }
         guard !configuration.roomID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             !configuration.userID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else {

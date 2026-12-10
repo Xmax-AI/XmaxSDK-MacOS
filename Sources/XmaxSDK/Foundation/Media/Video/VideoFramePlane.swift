@@ -11,19 +11,20 @@
 import Foundation
 
 /// A pixel data plane in a video frame.
-struct VideoFramePlane: Equatable, Sendable {
+@_spi(RTCAdapter)
+public struct VideoFramePlane: Equatable, Sendable {
 
     /// The bytes containing this plane.
-    let data: Data
+    public let data: Data
 
     /// The byte stride between pixel rows.
-    let stride: Int
+    public let stride: Int
 
     /// The plane's byte offset within the data.
-    let byteOffset: Int
+    public let byteOffset: Int
 
     /// The plane's byte count.
-    let byteLength: Int
+    public let byteLength: Int
 
     /// The error for an invalid plane byte range.
     private static var invalidRangeError: XmaxError {
@@ -42,7 +43,7 @@ struct VideoFramePlane: Equatable, Sendable {
     ///   - byteLength: The valid plane byte count; `nil` uses all data after the offset.
     ///
     /// - Throws: A configuration error for empty data, out-of-bounds ranges, or invalid row stride.
-    init(
+    public init(
         data: Data,
         stride: Int,
         byteOffset: Int = 0,

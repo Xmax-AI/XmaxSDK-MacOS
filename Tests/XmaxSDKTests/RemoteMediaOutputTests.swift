@@ -10,7 +10,7 @@
 
 import CoreMedia
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 @MainActor
 final class RemoteMediaOutputTests: XCTestCase {

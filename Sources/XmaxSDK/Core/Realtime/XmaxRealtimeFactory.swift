@@ -60,12 +60,11 @@ enum XmaxRealtimeFactory {
         microphoneAudioProcessor: RealtimeMicrophoneAudioProcessor? = nil
     ) -> XmaxRealtimeComponents {
         let errorManager = XmaxRealtimeErrorManager()
-        let rtcManager = rtcManager ?? RtcManager()
+        let rtcManager = rtcManager ?? RtcManager(provider: options.provider ?? .agora)
         let mediaService = MediaService(model: options.model)
         let timing = RealtimeTiming()
         let connectionReference = ConnectionReference()
-        // The backend supports redundant control signaling for X2.1.
-        let usesRedundantSignaling = options.model == .x2_1
+        let usesRedundantSignaling = options.redundantSignalingEnabled
         let relayMessage: (@Sendable (String) async throws -> Void)?
         if usesRedundantSignaling {
             let eventRelayService = RealtimeEventRelayService(apiService: apiService)
@@ -150,7 +149,10 @@ enum XmaxRealtimeFactory {
         )
 
         let connectionManager = XmaxRealtimeConnectionManager(
-            sessionService: RealtimeSessionService(apiService: apiService),
+            sessionService: RealtimeSessionService(
+                apiService: apiService,
+                requestedProvider: options.provider
+            ),
             interactionController: mediaController,
             renderController: renderController,
             streamController: streamController,

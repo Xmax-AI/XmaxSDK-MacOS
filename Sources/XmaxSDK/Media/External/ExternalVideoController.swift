@@ -102,10 +102,10 @@ final class ExternalVideoController: @unchecked Sendable {
         }
 
         let sourceFormat = source.videoFormat
-        try sourceFormat.validate()
+        try sourceFormat.validateForGeneration()
         let requested = videoFormat ?? sourceFormat
         let hasAudio = source.hasAudio
-        try requested.validate()
+        try requested.validateForGeneration()
         let size = try mediaService.resolveMediaSize(
             CGSize(
                 width: requested.width,
@@ -117,7 +117,7 @@ final class ExternalVideoController: @unchecked Sendable {
             width: Int(size.width),
             height: Int(size.height)
         )
-        try format.validate()
+        try format.validateForGeneration()
         try Task.checkCancellation()
 
         let track = RealtimeVideoTrack(

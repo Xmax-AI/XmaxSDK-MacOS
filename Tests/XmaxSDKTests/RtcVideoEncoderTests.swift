@@ -1,6 +1,6 @@
 @preconcurrency import AgoraRtcKit
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 /// Verifies encoder configuration through the RTC manager and Agora platform.
 final class RtcVideoEncoderTests: XCTestCase, @unchecked Sendable {

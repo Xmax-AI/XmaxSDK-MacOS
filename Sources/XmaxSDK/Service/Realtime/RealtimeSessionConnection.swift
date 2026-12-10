@@ -8,23 +8,43 @@
 //  Copyright (c) 2026 XMAX.AI PTE. LTD.
 //
 
-/// The RTC connection parameters for a realtime session.
+/// The RTC credentials for a realtime session.
 struct RealtimeSessionConnection: Equatable, Sendable {
 
-    /// The server-assigned RTC room identifier.
-    let roomID: String
-
-    /// The local RTC user identifier.
-    let userID: String
-
-    /// The RTC room token.
-    let token: String
+    /// The selected provider and its join credentials.
+    let room: RoomJoinConfiguration
 
     /// The remote user providing generated media.
     let botName: String?
+
+    /// Creates a session connection for the selected RTC provider.
+    init(
+        room: RoomJoinConfiguration,
+        botName: String?
+    ) {
+        self.room = room
+        self.botName = botName
+    }
+
+    /// Creates a session connection for the built-in Agora application.
+    init(
+        roomID: String,
+        userID: String,
+        token: String,
+        botName: String?
+    ) {
+        self.init(
+            room: RoomJoinConfiguration(
+                roomID: roomID,
+                userID: userID,
+                token: token
+            ),
+            botName: botName
+        )
+    }
 }
 
-/// The realtime session heartbeat failure callback.
+/// A handler for realtime session heartbeat failure.
 typealias RealtimeSessionHeartbeatFailureHandler =
     @Sendable (
         _ sessionID: String,

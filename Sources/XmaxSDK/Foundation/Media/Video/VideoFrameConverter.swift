@@ -35,13 +35,13 @@ enum VideoFrameConverter {
         outputHeight: Int,
         timestampUs: Int64,
         outputPixelBuffer: CVPixelBuffer? = nil,
-        rotation: CameraRotation = .degrees0,
+        rotation: RealtimeCameraRotation = .rotation0,
         mirror: Bool = false
     ) throws -> VideoFrame {
         guard outputPixelBuffer !== pixelBuffer else {
             throw mediaError("Video source and destination buffers must be distinct")
         }
-        if rotation != .degrees0 || mirror {
+        if rotation != .rotation0 || mirror {
             let source = try convert(
                 pixelBuffer: pixelBuffer,
                 outputWidth: rotation.swapsDimensions ? outputHeight : outputWidth,
@@ -106,7 +106,7 @@ enum VideoFrameConverter {
         _ plane: VideoFramePlane,
         destination: vImage_Buffer,
         bytesPerPixel: Int,
-        rotation: CameraRotation,
+        rotation: RealtimeCameraRotation,
         mirror: Bool
     ) throws {
         try plane.data.withUnsafeBytes { bytes in
@@ -124,7 +124,7 @@ enum VideoFrameConverter {
                     bytesPerPixel: bytesPerPixel,
                     rotation: rotation
                 )
-            } else if rotation == .degrees0 {
+            } else if rotation == .rotation0 {
                 try reflect(
                     source: source,
                     destination: destination,
@@ -161,7 +161,7 @@ enum VideoFrameConverter {
         source: vImage_Buffer,
         destination: vImage_Buffer,
         bytesPerPixel: Int,
-        rotation: CameraRotation
+        rotation: RealtimeCameraRotation
     ) throws {
         var source = source
         var destination = destination

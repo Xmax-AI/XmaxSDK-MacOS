@@ -304,7 +304,7 @@ final class StreamController: StreamControlling, RtcEventListener,
     ) async throws {
         try ensureActive()
         try configureRoom(
-            roomID: connection.roomID,
+            roomID: connection.room.roomID,
             botName: connection.botName
         )
         try await roomController.join(

@@ -5,7 +5,7 @@
 //
 
 import Foundation
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 final class MicrophoneCaptureControllingStub: MicrophoneCaptureControlling, @unchecked Sendable {
 

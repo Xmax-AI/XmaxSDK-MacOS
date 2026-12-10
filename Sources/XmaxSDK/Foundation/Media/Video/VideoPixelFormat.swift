@@ -9,7 +9,8 @@
 //
 
 /// Pixel formats supported by neutral video frames.
-enum VideoPixelFormat: String, CaseIterable, Sendable {
+@_spi(RTCAdapter)
+public enum VideoPixelFormat: String, CaseIterable, Sendable {
 
     /// Biplanar 4:2:0 with Y and interleaved UV planes.
     case nv12

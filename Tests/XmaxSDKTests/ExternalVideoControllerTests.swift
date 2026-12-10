@@ -10,10 +10,30 @@
 
 import CoreVideo
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 @MainActor
 final class ExternalVideoControllerTests: XCTestCase {
+    func testRejectsSourceAndRequestedFrameRatesAbove30BeforeBinding() async throws {
+        let standard = RealtimeVideoFormat(width: 1280, height: 720, fps: 30)
+        let faster = RealtimeVideoFormat(width: 1280, height: 720, fps: 60)
+        for (sourceFormat, requestedFormat) in [(faster, standard), (standard, faster)] {
+            let rtc = RtcManagingStub()
+            let controller = makeController(rtc)
+            let source = RealtimeExternalVideoSourceStub(videoFormat: sourceFormat)
+            do {
+                _ = try await controller.create(source: source, videoFormat: requestedFormat)
+                XCTFail("Expected the generation input frame-rate limit")
+            } catch {
+                XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration)
+            }
+            XCTAssertNil(source.sink)
+            XCTAssertEqual(source.stopCount, 0)
+            XCTAssertNil(controller.currentTrack)
+            XCTAssertTrue(rtc.calls.isEmpty)
+        }
+    }
+
     func testAudioSourceOwnsCustomTrackWithoutMicrophoneCapture() async throws {
         let rtc = RtcManagingStub()
         let controller = makeController(rtc)
@@ -48,11 +68,11 @@ final class ExternalVideoControllerTests: XCTestCase {
     func testResolvesSizePreservesSourceFPSAndEncodingWithoutMicrophone() async throws {
         let rtc = RtcManagingStub()
         let controller = makeController(rtc)
-        let format = RealtimeVideoFormat(width: 3840, height: 2160, fps: 60, minimumBitrate: 600, maximumBitrate: 3000)
+        let format = RealtimeVideoFormat(width: 3840, height: 2160, fps: 24, minimumBitrate: 600, maximumBitrate: 3000)
         let source = RealtimeExternalVideoSourceStub(videoFormat: format)
         let stream = try await controller.create(source: source)
         let resolved = try XCTUnwrap(source.sink?.videoFormat)
-        XCTAssertEqual(resolved.fps, 60)
+        XCTAssertEqual(resolved.fps, 24)
         XCTAssertEqual(resolved.minimumBitrate, 600)
         XCTAssertEqual(resolved.maximumBitrate, 3000)
         XCTAssertLessThanOrEqual(resolved.width * resolved.height, RealtimeModel.x2_1.maximumInputPixels)

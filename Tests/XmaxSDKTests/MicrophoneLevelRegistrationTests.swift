@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import XmaxSDK
+@_spi(RTCAdapter) @testable import XmaxSDK
 
 @MainActor
 final class MicrophoneLevelRegistrationTests: XCTestCase {
