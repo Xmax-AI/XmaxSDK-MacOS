@@ -186,7 +186,7 @@ use_frameworks! :linkage => :static
 target 'YourApp' do
   pod 'XmaxSDK',
       :git => 'https://github.com/Xmax-AI/XmaxSDK-MacOS.git',
-      :tag => '2.2.0'
+      :tag => '2.2.1'
 end
 
 post_install do |installer|
@@ -207,7 +207,7 @@ pod install --repo-update
 ### Manual
 
 Download
-[`XmaxSDK-2.2.0.xcframework.zip`](https://github.com/Xmax-AI/XmaxSDK-MacOS/releases/download/2.2.0/XmaxSDK-2.2.0.xcframework.zip)
+[`XmaxSDK-2.2.1.xcframework.zip`](https://github.com/Xmax-AI/XmaxSDK-MacOS/releases/download/2.2.1/XmaxSDK-2.2.1.xcframework.zip)
 and add the SDK and its required dependencies to your Xcode target.
 
 <br>

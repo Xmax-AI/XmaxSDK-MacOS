@@ -12,5 +12,5 @@
 public enum XmaxSDKInfo {
 
     /// The current SDK semantic version.
-    public static let version = "2.2.0"
+    public static let version = "2.2.1"
 }
