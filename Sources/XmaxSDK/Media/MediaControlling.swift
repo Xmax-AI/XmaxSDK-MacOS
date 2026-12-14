@@ -66,6 +66,22 @@ protocol MediaControlling: Actor, InteractionControlling {
     /// Waits for the configured camera warmup before publishing, rejecting cancellation or replaced capture.
     func waitForCameraWarmup() async throws
 
+    /// Creates a paused local file video source with optional audio.
+    func createLocalVideoStream(
+        fileURL: URL,
+        loop: Bool,
+        includeAudio: Bool
+    ) async throws -> RealtimeMediaStream
+
+    /// Starts a new file playback cycle while leaving other source kinds unchanged.
+    func startLocalVideo() async throws
+
+    /// Pauses file playback while retaining the local preview.
+    func pauseLocalVideo() async
+
+    /// Stops and releases the local file video source.
+    func stopLocalVideoStream() async
+
     /// Binds caller-owned video input without acquiring camera permissions or capture resources.
     func createExternalVideoStream(
         source: any RealtimeExternalVideoSource,
@@ -95,7 +111,7 @@ protocol MediaControlling: Actor, InteractionControlling {
         ensureCurrent: @escaping @Sendable () throws -> Void
     ) async throws
 
-    /// Cancels pending camera creation and releases SDK-owned capture before remote cleanup.
+    /// Stops SDK-owned camera capture or pauses file playback before remote cleanup.
     /// RTC resources remain alive until the connection has been disconnected.
     func stopLocalCapture() async
 

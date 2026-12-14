@@ -14,6 +14,21 @@ import XCTest
 @_spi(RTCAdapter) @testable import XmaxSDK
 
 final class PCMFramePacketizerTests: XCTestCase {
+    func testFileAudioTrimsOverlapsFillsGapsAndStopsAtTheCycleEnd() throws {
+        var packetizer = PCMFramePacketizer(totalSamples: 960)
+        packetizer.append(pcmData(sample: 1, count: 300), at: -60)
+        packetizer.append(pcmData(sample: 2, count: 180), at: 180)
+        packetizer.append(pcmData(sample: 3, count: 600), at: 600)
+        packetizer.finishWithSilence()
+        let first = try XCTUnwrap(packetizer.nextFrame())
+        let second = try XCTUnwrap(packetizer.nextFrame())
+        XCTAssertEqual(first.sampleOffset, 0)
+        XCTAssertEqual(first.data, pcmData(sample: 1, count: 240) + pcmData(sample: 2, count: 120) + pcmData(sample: 0, count: 120))
+        XCTAssertEqual(second.sampleOffset, 480)
+        XCTAssertEqual(second.data, pcmData(sample: 0, count: 120) + pcmData(sample: 3, count: 360))
+        XCTAssertNil(packetizer.nextFrame())
+    }
+
     func testContinuousInputRetainsPartialPacketsAndSampleOffsets() {
         var packetizer = PCMFramePacketizer()
         let samples = pcmData(sample: 3, count: 240)

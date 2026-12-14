@@ -97,6 +97,30 @@ public extension XmaxRealtimeManaging {
         )
     }
 
+    /// Creates a local file video stream with available file audio enabled.
+    func createLocalVideoStream(
+        fileURL: URL,
+        loop: Bool = true
+    ) async throws -> RealtimeMediaStream {
+        try await createLocalVideoStream(
+            fileURL: fileURL,
+            loop: loop,
+            includeAudio: true
+        )
+    }
+
+    /// Creates a looping local file video stream with optional file audio.
+    func createLocalVideoStream(
+        fileURL: URL,
+        includeAudio: Bool
+    ) async throws -> RealtimeMediaStream {
+        try await createLocalVideoStream(
+            fileURL: fileURL,
+            loop: true,
+            includeAudio: includeAudio
+        )
+    }
+
     /// Starts or updates generation using cached conditions.
     ///
     /// Initial generation has no cached conditions; use the overload accepting `context` first.

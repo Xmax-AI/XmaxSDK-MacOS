@@ -13,7 +13,7 @@ import CoreVideo
 import Foundation
 
 /// A serialized external frame sink that waits for in-flight submission on invalidation.
-final class ExternalVideoFrameSink: RealtimeExternalFrameSink, @unchecked Sendable {
+final class ExternalVideoFrameSink: VideoFileFrameSink, @unchecked Sendable {
 
     /// The resolved media format used for preview and quality baselines.
     let videoFormat: RealtimeVideoFormat
@@ -39,8 +39,11 @@ final class ExternalVideoFrameSink: RealtimeExternalFrameSink, @unchecked Sendab
     /// The last accepted timestamp, in microseconds.
     private var lastTimestampUs: Int64 = -1
 
-    /// The optional audio converter, serialized with frame submission and invalidation.
-    private var audioConverter: ExternalAudioFrameConverter?
+    /// Whether this binding accepts audio packets.
+    private let hasAudio: Bool
+
+    /// The converter used only for caller-supplied PCM buffers.
+    private lazy var audioConverter = hasAudio ? ExternalAudioFrameConverter() : nil
 
     /// Whether preview and generation frames are accepted.
     var isRequestingFrames: Bool {
@@ -63,7 +66,7 @@ final class ExternalVideoFrameSink: RealtimeExternalFrameSink, @unchecked Sendab
         self.videoFormat = videoFormat
         self.frameListener = frameListener
         self.audioFrameListener = audioFrameListener
-        audioConverter = hasAudio ? ExternalAudioFrameConverter() : nil
+        self.hasAudio = hasAudio
         self.errorListener = errorListener
     }
 
@@ -130,9 +133,7 @@ final class ExternalVideoFrameSink: RealtimeExternalFrameSink, @unchecked Sendab
         _ sampleBuffer: CMSampleBuffer
     ) {
         lock.withLock {
-            guard active, let audioConverter else {
-                return
-            }
+            guard active, let audioConverter else { return }
 
             do {
                 try audioConverter.append(
@@ -144,6 +145,16 @@ final class ExternalVideoFrameSink: RealtimeExternalFrameSink, @unchecked Sendab
                 self.audioConverter = nil
                 errorListener(XmaxError.from(error))
             }
+        }
+    }
+
+    /// Forwards complete SDK-decoded packets without converting or packetizing them again.
+    func pushFileAudio(
+        _ frame: AudioFrame
+    ) throws {
+        try lock.withLock {
+            guard active, hasAudio else { return }
+            try audioFrameListener(frame)
         }
     }
 

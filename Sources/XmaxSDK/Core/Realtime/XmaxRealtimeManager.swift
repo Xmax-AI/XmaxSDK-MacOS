@@ -105,7 +105,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     /// Whether the active camera stream requests microphone capture while connected.
     var isMicrophoneEnabled: Bool {
         get async {
-            guard !(await mediaController.isExternalVideo) else { return false }
+            guard await currentCameraFormat != nil else { return false }
             return await mediaController.hasAudio
         }
     }
@@ -422,6 +422,33 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
         }
     }
 
+    /// Prepares a local video file for preview and generation.
+    func createLocalVideoStream(
+        fileURL: URL,
+        loop: Bool,
+        includeAudio: Bool
+    ) async throws -> RealtimeMediaStream {
+        try await createLocalMediaStream(source: .video) { [self] token in
+            let stream = try await mediaController.createLocalVideoStream(
+                fileURL: fileURL,
+                loop: loop,
+                includeAudio: includeAudio
+            )
+            try token.ensureCurrent()
+            return stream
+        }
+    }
+
+    /// Releases a disconnected file video source without affecting other source kinds.
+    func stopLocalVideoStream() async throws {
+        try await lifecycleManager.run(kind: .media) { [self] token in
+            try await ensureDisconnected(message: "Disconnect realtime before stopping the local video stream")
+            token.setFailureScope(.all)
+            await mediaController.stopLocalVideoStream()
+            try await completeLocalMediaStop(token)
+        }
+    }
+
     /// Binds an external video source.
     func createExternalVideoStream(
         source: any RealtimeExternalVideoSource,
@@ -465,6 +492,12 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
             kind: .cameraSwitch
         ) { [self] token in
             let current = await lifecycleManager.currentState
+            guard await currentCameraFormat != nil else {
+                throw XmaxError(
+                    code: .invalidConfiguration,
+                    message: "Camera switching requires a local camera stream"
+                )
+            }
             let wasGenerating = try cameraSwitchRequiresGenerationRestart(in: current)
 
             if wasGenerating {
@@ -554,7 +587,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
     private func microphoneCaptureState() async throws -> Bool {
         let state = await lifecycleManager.currentState
         guard [.ready, .connected, .generating].contains(state.connectionState),
-            await mediaController.currentTrack != nil, !(await mediaController.isExternalVideo)
+            await currentCameraFormat != nil
         else {
             throw XmaxError(code: .invalidConfiguration, message: "Microphone changes require a ready camera stream")
         }
@@ -747,6 +780,9 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
             faceRestoration: faceRestoration,
             generationVideoFormat: generationFormat,
             paddingContain: paddingContain,
+            onStarted: { [mediaController] in
+                try await mediaController.startLocalVideo()
+            },
             ensureCurrent: {
                 try token.ensureCurrent()
             }

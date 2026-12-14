@@ -14,6 +14,18 @@ import XCTest
 @_spi(RTCAdapter) @testable import XmaxSDK
 
 final class ExternalVideoFrameSinkTests: XCTestCase {
+    func testFileAudioRequiresAnActiveAudioBinding() throws {
+        let recorder = Recorder()
+        let frame = AudioFrame(data: Data(repeating: 3, count: 960), timestampUs: 1_234_567)
+        try makeSink(recorder).pushFileAudio(frame)
+        XCTAssertTrue(recorder.audioFrames.isEmpty)
+        let sink = makeSink(recorder, hasAudio: true)
+        try sink.pushFileAudio(frame)
+        sink.invalidate()
+        try sink.pushFileAudio(frame)
+        XCTAssertEqual(recorder.audioFrames, [frame])
+    }
+
     func testAudioRequiresOptInAndStopsWithBinding() throws {
         let recorder = Recorder()
         let silentSink = makeSink(recorder)

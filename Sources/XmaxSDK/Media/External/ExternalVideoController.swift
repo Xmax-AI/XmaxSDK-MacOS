@@ -84,6 +84,7 @@ final class ExternalVideoController: @unchecked Sendable {
     /// - Parameters:
     ///   - source: The video source owned by your app.
     ///   - videoFormat: Optional processing dimensions and encoding settings; nil retains source settings.
+    ///   - trackID: The identifier distinguishing file playback from caller-owned video input.
     ///
     /// - Returns: A local stream for SDK video views.
     ///
@@ -92,7 +93,8 @@ final class ExternalVideoController: @unchecked Sendable {
     @MainActor
     func create(
         source: any RealtimeExternalVideoSource,
-        videoFormat: RealtimeVideoFormat? = nil
+        videoFormat: RealtimeVideoFormat? = nil,
+        trackID: String = "external0"
     ) async throws -> RealtimeMediaStream {
         guard self.source == nil else {
             throw XmaxError(
@@ -121,7 +123,7 @@ final class ExternalVideoController: @unchecked Sendable {
         try Task.checkCancellation()
 
         let track = RealtimeVideoTrack(
-            id: "external0",
+            id: trackID,
             videoFormat: format
         )
         let presenter = DecodedVideoPreviewPresenter()

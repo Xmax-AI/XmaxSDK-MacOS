@@ -81,6 +81,7 @@ actor XmaxRealtimeGenerationManager {
     ///   - faceRestoration: Whether to enable face restoration.
     ///   - generationVideoFormat: The server generation format; `nil` uses the local media format.
     ///   - paddingContain: Whether to pad the image to preserve all content.
+    ///   - onStarted: Starts file playback after signaling, before result confirmation is awaited.
     ///   - ensureCurrent: The callback checking this operation's validity.
     ///
     /// - Returns: The generation task identifier whose result stream and first frame are ready.
@@ -93,6 +94,7 @@ actor XmaxRealtimeGenerationManager {
         faceRestoration: Bool = false,
         generationVideoFormat: RealtimeVideoFormat? = nil,
         paddingContain: Bool = false,
+        onStarted: @escaping @Sendable () async throws -> Void = {},
         ensureCurrent: @escaping RealtimeGenerationValidity
     ) async throws -> String {
         let resolvedContext = try resolveContext(context)
@@ -108,6 +110,9 @@ actor XmaxRealtimeGenerationManager {
             paddingContain: paddingContain
         )
         do {
+            try ensureCurrent()
+            try await onStarted()
+            try ensureCurrent()
             try await withTaskCancellationHandler {
                 try await confirmation.value
             } onCancel: {
@@ -129,6 +134,7 @@ actor XmaxRealtimeGenerationManager {
             cachedFaceRestoration = faceRestoration
             return taskID
         } catch {
+            confirmation.cancel()
             try? await stop(taskID: taskID)
             throw XmaxError.from(error)
         }

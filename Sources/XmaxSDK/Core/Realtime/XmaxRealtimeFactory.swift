@@ -258,7 +258,7 @@ enum XmaxRealtimeFactory {
         connectionManager: XmaxRealtimeConnectionManager,
         generationManager: XmaxRealtimeGenerationManager
     ) async -> XmaxRealtimeLifecycleManager.CleanupResult {
-
+        await mediaController.pauseLocalVideo()
         if scope == .generation {
             do {
                 try await generationManager.stop(taskID: taskID)

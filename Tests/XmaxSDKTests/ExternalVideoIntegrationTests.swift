@@ -11,6 +11,145 @@ import XCTest
 
 @MainActor
 final class ExternalVideoIntegrationTests: XCTestCase {
+    func testFileVideoPublicDefaultsAndSourceOwnership() async throws {
+        let file = try await VideoFileFixture.make(frameCount: 6)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let components = makeComponents()
+        let manager: any XmaxRealtimeManaging = components.manager
+        for variant in 0..<4 {
+            let local: RealtimeMediaStream
+            switch variant {
+            case 0: local = try await manager.createLocalVideoStream(fileURL: file)
+            case 1: local = try await manager.createLocalVideoStream(fileURL: file, loop: false)
+            case 2: local = try await manager.createLocalVideoStream(fileURL: file, includeAudio: false)
+            default: local = try await manager.createLocalVideoStream(fileURL: file, loop: false, includeAudio: false)
+            }
+            XCTAssertEqual(local.videoTrack?.id, "video0")
+            XCTAssertNil(local.videoTrack?.device)
+            let state = await manager.currentState
+            XCTAssertEqual(state.connectionState, .ready)
+            let audio = await components.media.hasAudio
+            XCTAssertEqual(audio, variant < 2)
+            let microphone = await manager.isMicrophoneEnabled
+            XCTAssertFalse(microphone)
+            let cameraFormat = await manager.currentCameraFormat
+            XCTAssertNil(cameraFormat)
+            do {
+                _ = try await manager.createExternalVideoStream(source: ExternalSourceStub())
+                XCTFail("File video and an external source must not coexist")
+            } catch { XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration) }
+            try await manager.stopExternalVideoStream()
+            let retained = await components.media.owns(local)
+            XCTAssertTrue(retained)
+            try await manager.stopLocalVideoStream()
+            let stopped = await manager.currentState
+            XCTAssertEqual(stopped.connectionState, .idle)
+        }
+        await manager.close()
+    }
+
+    func testFilePlaybackStartsBeforeResultConfirmationAndRestartsAfterDisconnect() async throws {
+        let file = try await VideoFileFixture.make(frameCount: 30)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let recorder = FileVideoUplinkRecorder()
+        let rtc = RtcManagingStub()
+        rtc.videoFrameHandler = { recorder.append($0) }
+        let components = makeComponents(rtc: rtc)
+        let manager = components.manager
+        let local = try await manager.createLocalVideoStream(fileURL: file, loop: false)
+        _ = try await manager.connect(localStream: local)
+        XCTAssertTrue(recorder.frames.isEmpty)
+        let remote = RemoteStream(roomID: "room", userID: "bot")
+        for round in 0..<2 {
+            let before = recorder.frames.count
+            let listeners = rtc.calls.filter { $0 == .setRemoteVideoFrameListener(remote, enabled: true) }.count
+            let start = Task { try await manager.startGeneration(context: RealtimeContext(prompt: "file round \(round)")) }
+            try await waitUntil { self.roomMessages(rtc, event: "start").count > round }
+            try await waitUntil { recorder.frames.count > before + 4 }
+            XCTAssertLessThan(recorder.reds[before], 35, "Each new generation starts at the beginning of the file")
+            XCTAssertTrue(rtc.calls.contains { if case .pushExternalAudioFrame = $0 { true } else { false } })
+            rtc.emitRemoteVideoAvailable(stream: remote)
+            try await waitUntil { rtc.calls.filter { $0 == .setRemoteVideoFrameListener(remote, enabled: true) }.count > listeners }
+            try rtc.emitRemoteVideoFrame(width: 4, height: 4)
+            try await start.value
+            let beforeCameraRequest = await manager.currentState
+            let stops = self.roomMessages(rtc, event: "stop").count
+            do {
+                _ = try await manager.switchCamera(to: "camera")
+                XCTFail("File playback must reject camera switching")
+            } catch { XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration) }
+            do {
+                try await manager.setMicrophoneEnabled(true)
+                XCTFail("File audio must not enable microphone capture")
+            } catch { XCTAssertEqual((error as? XmaxError)?.code, .invalidConfiguration) }
+            let afterCameraRequest = await manager.currentState
+            XCTAssertEqual(beforeCameraRequest, afterCameraRequest)
+            XCTAssertEqual(self.roomMessages(rtc, event: "stop").count, stops)
+            let playing = recorder.frames.count
+            let previousRed = recorder.reds.last!
+            try await manager.startGeneration(context: RealtimeContext(prompt: "updated file conditions"))
+            try await waitUntil { recorder.frames.count > playing + 2 }
+            XCTAssertTrue(recorder.reds.dropFirst(playing).allSatisfy { $0 >= previousRed - 3 }, "Condition updates must not rewind playback")
+            await manager.disconnect()
+            let retained = await components.media.owns(local)
+            XCTAssertTrue(retained)
+            let paused = recorder.frames.count
+            try await Task.sleep(for: .milliseconds(80))
+            XCTAssertEqual(recorder.frames.count, paused)
+            if round == 0 { _ = try await manager.connect(localStream: local) }
+        }
+        let audio = rtc.calls.compactMap { call -> AudioFrame? in
+            if case .pushExternalAudioFrame(let frame) = call { frame } else { nil }
+        }
+        XCTAssertGreaterThan(audio.count, 15)
+        XCTAssertTrue(audio.allSatisfy { $0.data.count == 960 })
+        XCTAssertTrue(zip(audio, audio.dropFirst()).allSatisfy { $0.timestampUs < $1.timestampUs })
+        await manager.close()
+    }
+
+    func testFilePlaybackCancellationRetainsPreviewAndCloseStopsAllDelivery() async throws {
+        let file = try await VideoFileFixture.make()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let recorder = FileVideoUplinkRecorder()
+        let rtc = RtcManagingStub()
+        rtc.videoFrameHandler = { recorder.append($0) }
+        let components = makeComponents(rtc: rtc)
+        let manager = components.manager
+        let local = try await manager.createLocalVideoStream(fileURL: file)
+        _ = try await manager.connect(localStream: local)
+        let start = Task { try await manager.startGeneration(context: RealtimeContext(prompt: "cancel file")) }
+        try await waitUntil { recorder.frames.count > 2 }
+        start.cancel()
+        do { try await start.value; XCTFail("Expected startup cancellation") }
+        catch { XCTAssertEqual((error as? XmaxError)?.code, .cancelled) }
+        let retained = await components.media.owns(local)
+        XCTAssertTrue(retained)
+        let state = await manager.currentState
+        XCTAssertEqual(state.connectionState, .ready)
+        await manager.close()
+        let track = await components.media.currentTrack
+        XCTAssertNil(track)
+        let stopped = recorder.frames.count
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(recorder.frames.count, stopped)
+        XCTAssertEqual(rtc.calls.filter { $0 == .destroy }.count, 1)
+    }
+
+    func testInvalidFileCreationRollsBackRTCAndAllowsRetry() async throws {
+        let components = makeComponents()
+        do {
+            _ = try await components.manager.createLocalVideoStream(fileURL: URL(fileURLWithPath: "/missing-\(UUID()).mov"))
+            XCTFail("Expected missing file rejection")
+        } catch { XCTAssertEqual((error as? XmaxError)?.code, .mediaError) }
+        let track = await components.media.currentTrack
+        XCTAssertNil(track)
+        XCTAssertEqual(components.rtc.calls.filter { $0 == .destroy }.count, 1)
+        let file = try await VideoFileFixture.make(audio: false)
+        defer { try? FileManager.default.removeItem(at: file) }
+        _ = try await components.manager.createLocalVideoStream(fileURL: file)
+        await components.manager.close()
+    }
+
     func testPublicHeartbeatListenerSurvivesDisconnectAndIsRemovedByNilOrClose() async throws {
         let service = RealtimeSessionServicingStub(session: RealtimeSession(
             id: "session", userID: "user", status: "ACTIVE",
@@ -1258,4 +1397,17 @@ private actor CaptureShutdownGate {
     var isWaiting: Bool { continuation != nil }
     func wait() async { await withCheckedContinuation { continuation = $0 } }
     func release() { continuation?.resume(); continuation = nil }
+}
+
+private final class FileVideoUplinkRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var captured: [VideoFrame] = []
+    var frames: [VideoFrame] { lock.withLock { captured } }
+    var reds: [Int] {
+        frames.map { frame in
+            guard case .planes(let planes) = frame.storage, let plane = planes.first else { return -1 }
+            return Int(plane.data[plane.byteOffset + 2])
+        }
+    }
+    func append(_ frame: VideoFrame) { lock.withLock { captured.append(frame) } }
 }

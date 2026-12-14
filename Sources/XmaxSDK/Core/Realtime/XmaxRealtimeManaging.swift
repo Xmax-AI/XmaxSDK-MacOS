@@ -303,6 +303,32 @@ public protocol XmaxRealtimeManaging: Sendable {
     ///   cancelled.
     func stopLocalCameraStream() async throws
 
+    /// Creates a video generation input from a local file.
+    ///
+    /// Creation prepares a paused first-frame preview. A new generation plays from the beginning;
+    /// condition updates preserve playback. Stopping generation or disconnecting pauses playback,
+    /// retaining the last frame. File audio is not played locally. Dimensions and orientation come
+    /// from the file, with scaling to the model's media limits and its default frame rate.
+    ///
+    /// - Parameters:
+    ///   - fileURL: A readable local video file.
+    ///   - loop: Whether playback repeats; true by default. Otherwise the last frame remains after playback ends.
+    ///   - includeAudio: Whether to send available file audio; true by default.
+    ///
+    /// - Returns: A local stream for preview and `startGeneration(localStream:context:)`.
+    ///
+    /// - Throws: An error if the file cannot be decoded, another stream or operation exists, or creation is cancelled.
+    func createLocalVideoStream(
+        fileURL: URL,
+        loop: Bool,
+        includeAudio: Bool
+    ) async throws -> RealtimeMediaStream
+
+    /// Releases a disconnected file video stream and its decoder and preview resources.
+    ///
+    /// - Throws: An error if realtime is connected, another operation conflicts, or the operation is cancelled.
+    func stopLocalVideoStream() async throws
+
     /// Binds an external video source with optional audio for realtime generation.
     ///
     /// The source frame rate and encoding settings are retained. Media dimensions are limited by

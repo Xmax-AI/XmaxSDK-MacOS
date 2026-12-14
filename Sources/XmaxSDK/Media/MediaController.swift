@@ -19,6 +19,9 @@ actor MediaController: MediaControlling {
     /// The adapter for local input and media frame delivery.
     private let rtcManager: any RtcManaging
 
+    /// The model's dimensions and frame rate for local file playback.
+    private let mediaService: any MediaServicing
+
     /// Reads fresh input descriptions independently of the active capture source.
     private let microphoneDevices: @Sendable () -> [MicrophoneDevice]
 
@@ -27,6 +30,9 @@ actor MediaController: MediaControlling {
 
     /// The external video and preview controller.
     private let externalController: ExternalVideoController
+
+    /// The SDK-owned file source attached to the shared decoded media pipeline.
+    private var videoSource: VideoFileSource?
 
     /// The trajectory coordinate and delivery controller.
     private let interactionController: any InteractionControlling
@@ -63,7 +69,7 @@ actor MediaController: MediaControlling {
         switch activeSource?.kind {
         case .camera:
             return cameraController.useMicrophone
-        case .external:
+        case .external, .video:
             return externalController.hasAudio
         default:
             return false
@@ -96,6 +102,7 @@ actor MediaController: MediaControlling {
         interactionListener: @escaping InteractionListener
     ) {
         self.rtcManager = rtcManager
+        self.mediaService = mediaService
         self.microphoneDevices = microphoneDevices
         self.cameraController = cameraController ?? CameraController(
             rtcManager: rtcManager,
@@ -211,6 +218,63 @@ actor MediaController: MediaControlling {
         try await cameraController.waitForCameraWarmup()
     }
 
+    /// Prepares a video file using the shared source ownership and RTC lifecycle.
+    func createLocalVideoStream(
+        fileURL: URL,
+        loop: Bool,
+        includeAudio: Bool
+    ) async throws -> RealtimeMediaStream {
+        try await createSource(kind: .video) {
+            try await self.createVideoSource(
+                fileURL: fileURL,
+                loop: loop,
+                includeAudio: includeAudio
+            )
+        }
+    }
+
+    /// Attaches a prepared file source, releasing it if attachment fails or is cancelled.
+    private func createVideoSource(
+        fileURL: URL,
+        loop: Bool,
+        includeAudio: Bool
+    ) async throws -> RealtimeMediaStream {
+        let source = try await VideoFileSource.prepare(
+            fileURL: fileURL,
+            loop: loop,
+            includeAudio: includeAudio,
+            mediaService: mediaService
+        )
+        do {
+            let stream = try await externalController.create(
+                source: source,
+                trackID: "video0"
+            )
+            videoSource = source
+            return stream
+        } catch {
+            await source.stop()
+            throw error
+        }
+    }
+
+    /// Rewinds file playback after a new generation request is sent.
+    func startLocalVideo() async throws {
+        guard activeSource?.kind == .video else { return }
+        try ensureNoOperationInProgress()
+        try await videoSource?.play()
+    }
+
+    /// Pauses file playback while retaining its last frame.
+    func pauseLocalVideo() async {
+        await videoSource?.pause()
+    }
+
+    /// Releases file playback without changing a camera or caller-owned external source.
+    func stopLocalVideoStream() async {
+        await stopSource(ifKindIs: .video)
+    }
+
     /// Binds caller-owned video input through the same ownership and RTC lifecycle as camera input.
     func createExternalVideoStream(
         source: any RealtimeExternalVideoSource,
@@ -272,8 +336,12 @@ actor MediaController: MediaControlling {
         }
     }
 
-    /// Stops camera capture immediately without waiting for creation or remote operations.
+    /// Stops SDK-owned camera capture or pauses file playback before remote cleanup.
     func stopLocalCapture() async {
+        if activeSource?.kind == .video {
+            await pauseLocalVideo()
+            return
+        }
         guard let activeSource, activeSource.kind == .camera else { return }
         if let captureStopOperation, captureStopOperation.sourceID == activeSource.id {
             await captureStopOperation.task.value
@@ -379,6 +447,9 @@ private extension MediaController {
 
         /// Video frames supplied by your app.
         case external
+
+        /// SDK-owned local video file playback.
+        case video
     }
 
     /// Identifies the active media source and its kind.
@@ -560,6 +631,9 @@ private extension MediaController {
             await stopLocalCapture()
         case .external:
             await externalController.stop()
+        case .video:
+            await externalController.stop()
+            videoSource = nil
         }
     }
 
@@ -574,7 +648,7 @@ private extension MediaController {
         switch kind {
         case .camera:
             cameraController.currentTrack
-        case .external:
+        case .external, .video:
             externalController.currentTrack
         }
     }
