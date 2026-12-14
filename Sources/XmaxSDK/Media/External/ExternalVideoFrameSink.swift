@@ -42,7 +42,7 @@ final class ExternalVideoFrameSink: VideoFileFrameSink, @unchecked Sendable {
     /// Whether this binding accepts audio packets.
     private let hasAudio: Bool
 
-    /// The converter used only for caller-supplied PCM buffers.
+    /// The converter for app-provided PCM buffers, accessed under the binding lock.
     private lazy var audioConverter = hasAudio ? ExternalAudioFrameConverter() : nil
 
     /// Whether preview and generation frames are accepted.
@@ -148,7 +148,7 @@ final class ExternalVideoFrameSink: VideoFileFrameSink, @unchecked Sendable {
         }
     }
 
-    /// Forwards complete SDK-decoded packets without converting or packetizing them again.
+    /// Forwards a decoded 10 ms PCM packet while the file source is bound and audio is enabled.
     func pushFileAudio(
         _ frame: AudioFrame
     ) throws {

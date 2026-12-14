@@ -19,7 +19,7 @@ actor MediaController: MediaControlling {
     /// The adapter for local input and media frame delivery.
     private let rtcManager: any RtcManaging
 
-    /// The model's dimensions and frame rate for local file playback.
+    /// Resolves the output dimensions and frame rate for local video files.
     private let mediaService: any MediaServicing
 
     /// Reads fresh input descriptions independently of the active capture source.
@@ -28,10 +28,10 @@ actor MediaController: MediaControlling {
     /// The camera and preview controller.
     private let cameraController: any CameraControlling
 
-    /// The external video and preview controller.
+    /// The preview and RTC binding shared by external and file video sources.
     private let externalController: ExternalVideoController
 
-    /// The SDK-owned file source attached to the shared decoded media pipeline.
+    /// The active file source, retained for playback control.
     private var videoSource: VideoFileSource?
 
     /// The trajectory coordinate and delivery controller.
@@ -218,7 +218,7 @@ actor MediaController: MediaControlling {
         try await cameraController.waitForCameraWarmup()
     }
 
-    /// Prepares a video file using the shared source ownership and RTC lifecycle.
+    /// Creates a local stream with the video file paused on its first frame.
     func createLocalVideoStream(
         fileURL: URL,
         loop: Bool,
@@ -245,6 +245,7 @@ actor MediaController: MediaControlling {
             includeAudio: includeAudio,
             mediaService: mediaService
         )
+
         do {
             let stream = try await externalController.create(
                 source: source,
@@ -342,6 +343,7 @@ actor MediaController: MediaControlling {
             await pauseLocalVideo()
             return
         }
+
         guard let activeSource, activeSource.kind == .camera else { return }
         if let captureStopOperation, captureStopOperation.sourceID == activeSource.id {
             await captureStopOperation.task.value

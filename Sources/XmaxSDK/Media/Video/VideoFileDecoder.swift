@@ -16,7 +16,8 @@ import Foundation
 struct VideoFileDecoder: Sendable {
 
     /// The exact interval between successive RTC audio packets, in nanoseconds.
-    private static let packetInterval = UInt64(AudioFrame.samplesPerFrame) * 1_000_000_000 / UInt64(AudioFrame.sampleRate)
+    private static let packetInterval =
+        UInt64(AudioFrame.samplesPerFrame) * 1_000_000_000 / UInt64(AudioFrame.sampleRate)
 
     /// The readable source file.
     let fileURL: URL
@@ -36,7 +37,7 @@ struct VideoFileDecoder: Sendable {
     /// The number of 10 ms packets covering one playback cycle, including its partial tail.
     private let packetsPerCycle: Int
 
-    /// The shared loop interval, aligned to whole packets when audio is enabled.
+    /// The loop duration in nanoseconds, aligned to whole packets when audio is enabled.
     private var cycleDuration: UInt64 {
         hasAudio ? UInt64(packetsPerCycle) * Self.packetInterval : UInt64((duration.seconds * 1e9).rounded())
     }
@@ -51,10 +52,12 @@ struct VideoFileDecoder: Sendable {
             throw failure("A readable local video file is required")
         }
         try Task.checkCancellation()
+
         let asset = AVURLAsset(url: fileURL)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw failure("The file does not contain a video track")
         }
+
         async let naturalSize = track.load(.naturalSize)
         async let preferredTransform = track.load(.preferredTransform)
         async let assetDuration = asset.load(.duration)
@@ -64,6 +67,7 @@ struct VideoFileDecoder: Sendable {
         let duration = try await assetDuration
         let seconds = duration.seconds
         let audio = try await audioTracks
+
         let bounds = CGRect(
             origin: .zero,
             size: size
@@ -75,6 +79,7 @@ struct VideoFileDecoder: Sendable {
         else {
             throw failure("The video dimensions or duration are invalid")
         }
+
         let output = try mediaService.resolveMediaSize(
             CGSize(
                 width: bounds.width.rounded(),
@@ -89,25 +94,32 @@ struct VideoFileDecoder: Sendable {
         )
         try format.validateForGeneration()
         try Task.checkCancellation()
+
         return VideoFileDecoder(
             fileURL: fileURL,
             videoFormat: format,
             hasAudio: includeAudio && !audio.isEmpty,
             duration: duration,
             transform: orientation
-                .concatenating(CGAffineTransform(
-                    translationX: -bounds.minX,
-                    y: -bounds.minY
-                ))
-                .concatenating(CGAffineTransform(
-                    scaleX: output.width / bounds.width,
-                    y: output.height / bounds.height
-                )),
-            packetsPerCycle: Int(CMTimeConvertScale(
-                duration,
-                timescale: CMTimeScale(AudioFrame.sampleRate / AudioFrame.samplesPerFrame),
-                method: .roundAwayFromZero
-            ).value)
+                .concatenating(
+                    CGAffineTransform(
+                        translationX: -bounds.minX,
+                        y: -bounds.minY
+                    )
+                )
+                .concatenating(
+                    CGAffineTransform(
+                        scaleX: output.width / bounds.width,
+                        y: output.height / bounds.height
+                    )
+                ),
+            packetsPerCycle: Int(
+                CMTimeConvertScale(
+                    duration,
+                    timescale: CMTimeScale(AudioFrame.sampleRate / AudioFrame.samplesPerFrame),
+                    method: .roundAwayFromZero
+                ).value
+            )
         )
     }
 
@@ -122,6 +134,7 @@ struct VideoFileDecoder: Sendable {
             throw error
         }
         await reader.cancel()
+
         guard let sample, let pixels = CMSampleBufferGetImageBuffer(sample) else {
             throw Self.failure("The video file produced no frames")
         }
@@ -142,6 +155,7 @@ struct VideoFileDecoder: Sendable {
         do {
             let audioReader = hasAudio ? try await makeReader(video: false) : nil
             let origin = DispatchTime.now().uptimeNanoseconds
+
             try await withThrowingTaskGroup(of: Void.self) { group in
                 defer { group.cancelAll() }
                 group.addTask {
@@ -170,7 +184,7 @@ struct VideoFileDecoder: Sendable {
         }
     }
 
-    /// Creates an independently owned video frame from a composed pixel buffer.
+    /// Wraps a composed pixel buffer and converts its host timestamp from nanoseconds to microseconds.
     private func frame(
         pixels: CVPixelBuffer,
         timestamp: UInt64
@@ -195,6 +209,7 @@ struct VideoFileDecoder: Sendable {
         guard let track = try await asset.loadTracks(withMediaType: video ? .video : .audio).first else {
             throw Self.failure("A required media track is unavailable")
         }
+
         let reader = try AVAssetReader(asset: asset)
         let output: AVAssetReaderOutput
         if video {
@@ -207,8 +222,12 @@ struct VideoFileDecoder: Sendable {
                 value: 1,
                 timescale: CMTimeScale(videoFormat.fps)
             )
+
             let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
-            layer.setTransform(transform, at: .zero)
+            layer.setTransform(
+                transform,
+                at: .zero
+            )
             let instruction = AVMutableVideoCompositionInstruction()
             instruction.timeRange = CMTimeRange(
                 start: .zero,
@@ -216,6 +235,7 @@ struct VideoFileDecoder: Sendable {
             )
             instruction.layerInstructions = [layer]
             composition.instructions = [instruction]
+
             let decoded = AVAssetReaderVideoCompositionOutput(
                 videoTracks: [track],
                 videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_32BGRA)]
@@ -225,9 +245,11 @@ struct VideoFileDecoder: Sendable {
         } else {
             output = try await VideoFileAudio.output(for: track)
         }
+
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { throw Self.failure("The media track cannot be decoded") }
         reader.add(output)
+
         let handle = Reader(
             reader: reader,
             output: output
@@ -252,6 +274,7 @@ struct VideoFileDecoder: Sendable {
         var cycle = 0
         var nextFrame: UInt64 = 0
         let interval = UInt64(1_000_000_000 / videoFormat.fps)
+
         do {
             repeat {
                 var decoded = false
@@ -261,6 +284,7 @@ struct VideoFileDecoder: Sendable {
                     let seconds = CMSampleBufferGetPresentationTimeStamp(sample).seconds
                     guard seconds.isFinite, seconds >= 0, seconds < duration.seconds else { continue }
                     decoded = true
+
                     let target = timestamp(
                         origin: origin,
                         cycle: cycle,
@@ -269,31 +293,40 @@ struct VideoFileDecoder: Sendable {
                     guard target >= nextFrame else { continue }
                     let now = DispatchTime.now().uptimeNanoseconds
                     if now > target, now - target > interval { continue }
+
                     try await Self.wait(until: target)
                     try Task.checkCancellation()
-                    handler(try frame(
-                        pixels: pixels,
-                        timestamp: target
-                    ))
+                    handler(
+                        try frame(
+                            pixels: pixels,
+                            timestamp: target
+                        )
+                    )
                     nextFrame = target + interval
                 }
+
                 guard decoded else { throw Self.failure("The video file produced no frames") }
                 await reader.cancel()
                 cycle += 1
                 if !loop {
-                    try await Self.wait(until: timestamp(
+                    try await Self.wait(
+                        until: timestamp(
+                            origin: origin,
+                            cycle: cycle,
+                            seconds: 0
+                        )
+                    )
+                    return
+                }
+
+                reader = try await makeReader(video: true)
+                try await Self.wait(
+                    until: timestamp(
                         origin: origin,
                         cycle: cycle,
                         seconds: 0
-                    ))
-                    return
-                }
-                reader = try await makeReader(video: true)
-                try await Self.wait(until: timestamp(
-                    origin: origin,
-                    cycle: cycle,
-                    seconds: 0
-                ))
+                    )
+                )
             } while true
         } catch {
             await reader.cancel()
@@ -310,6 +343,7 @@ struct VideoFileDecoder: Sendable {
     ) async throws {
         var reader = firstReader
         var cycle = 0
+
         do {
             repeat {
                 let start = timestamp(
@@ -317,7 +351,10 @@ struct VideoFileDecoder: Sendable {
                     cycle: cycle,
                     seconds: 0
                 )
-                var packets = PCMFramePacketizer(totalSamples: packetsPerCycle * AudioFrame.samplesPerFrame)
+                var packets = PCMFramePacketizer(
+                    totalSamples: packetsPerCycle * AudioFrame.samplesPerFrame
+                )
+
                 while let sample = try await reader.next() {
                     let position = CMTimeConvertScale(
                         CMSampleBufferGetPresentationTimeStamp(sample),
@@ -325,6 +362,7 @@ struct VideoFileDecoder: Sendable {
                         method: .roundHalfAwayFromZero
                     )
                     guard position.isNumeric else { continue }
+
                     packets.append(
                         try VideoFileAudio.monoPCM(from: sample),
                         at: Int(position.value)
@@ -336,6 +374,7 @@ struct VideoFileDecoder: Sendable {
                     )
                 }
                 await reader.cancel()
+
                 packets.finishWithSilence()
                 try await Self.sendAudio(
                     packets: &packets,
@@ -343,6 +382,7 @@ struct VideoFileDecoder: Sendable {
                     handler: handler
                 )
                 if !loop { return }
+
                 cycle += 1
                 reader = try await makeReader(video: false)
             } while true
@@ -364,14 +404,17 @@ struct VideoFileDecoder: Sendable {
             try await wait(until: target)
             let now = DispatchTime.now().uptimeNanoseconds
             if now > target, now - target > 30_000_000 { continue }
-            try handler(AudioFrame(
-                data: packet.data,
-                timestampUs: Int64(target / 1_000)
-            ))
+
+            try handler(
+                AudioFrame(
+                    data: packet.data,
+                    timestampUs: Int64(target / 1_000)
+                )
+            )
         }
     }
 
-    /// Maps a file presentation time to a monotonic host timestamp.
+    /// Maps a position in seconds within a playback cycle to a host timestamp in nanoseconds.
     private func timestamp(
         origin: UInt64,
         cycle: Int,
@@ -380,7 +423,7 @@ struct VideoFileDecoder: Sendable {
         origin + UInt64(cycle) * cycleDuration + UInt64((max(0, seconds) * 1e9).rounded())
     }
 
-    /// Waits for a frame's presentation time without blocking a thread.
+    /// Suspends until the target host time in nanoseconds or until cancellation.
     private static func wait(
         until target: UInt64
     ) async throws {
@@ -490,7 +533,9 @@ struct VideoFileDecoder: Sendable {
         private func copyNextSample() throws -> CMSampleBuffer? {
             dispatchPrecondition(condition: .onQueue(queue))
             let sample = output.copyNextSampleBuffer()
-            if reader.status == .failed { throw reader.error ?? VideoFileDecoder.failure("Media decoding failed") }
+            if reader.status == .failed {
+                throw reader.error ?? VideoFileDecoder.failure("Media decoding failed")
+            }
             return sample
         }
 

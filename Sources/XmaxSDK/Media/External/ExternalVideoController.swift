@@ -10,7 +10,7 @@
 
 import Foundation
 
-/// Binds an external video source to local preview and RTC.
+/// Binds app-provided video or an SDK-managed video file to local preview and RTC.
 final class ExternalVideoController: @unchecked Sendable {
 
     /// The RTC external video adapter.
@@ -79,11 +79,11 @@ final class ExternalVideoController: @unchecked Sendable {
         self.errorListener = errorListener
     }
 
-    /// Binds an external source for preview and generation.
+    /// Binds a video source for preview and generation.
     ///
     /// - Parameters:
-    ///   - source: The video source owned by your app.
-    ///   - videoFormat: Optional processing dimensions and encoding settings; nil retains source settings.
+    ///   - source: An external source owned by your app or a file source managed by XmaxSDK.
+    ///   - videoFormat: Optional processing dimensions and encoding settings. Pass `nil` to use the source settings.
     ///   - trackID: The identifier distinguishing file playback from caller-owned video input.
     ///
     /// - Returns: A local stream for SDK video views.

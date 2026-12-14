@@ -11,7 +11,7 @@
 @preconcurrency import AVFoundation
 import Foundation
 
-/// Decodes file audio into mono PCM16 without boosting correlated stereo channels.
+/// Converts a video file's audio track to 48 kHz mono PCM16 for RTC.
 enum VideoFileAudio {
 
     /// Resamples the track at the RTC rate while keeping stereo samples separate until mixing.
@@ -22,6 +22,7 @@ enum VideoFileAudio {
         let stereo = descriptions.first.flatMap {
             CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mChannelsPerFrame
         } == 2
+
         return AVAssetReaderAudioMixOutput(
             audioTracks: [track],
             audioSettings: [
@@ -36,7 +37,7 @@ enum VideoFileAudio {
         )
     }
 
-    /// Averages stereo samples before quantization so identical channels retain their level.
+    /// Copies mono PCM16 or averages interleaved stereo floats before quantization.
     static func monoPCM(
         from sample: CMSampleBuffer
     ) throws -> Data {
@@ -51,6 +52,7 @@ enum VideoFileAudio {
                     message: "The decoded audio buffer is invalid"
                 )
             }
+
             if buffer.mNumberChannels == 1 {
                 return Data(
                     bytes: bytes,

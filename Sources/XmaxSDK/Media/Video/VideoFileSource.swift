@@ -70,6 +70,7 @@ final class VideoFileSource: RealtimeExternalVideoSource {
             )
             let first = try await decoder.firstFrame()
             try Task.checkCancellation()
+
             return VideoFileSource(
                 decoder: decoder,
                 loop: loop,
@@ -104,7 +105,7 @@ final class VideoFileSource: RealtimeExternalVideoSource {
         frames = FrameStore(firstFrame)
     }
 
-    /// Delivers the first frame repeatedly while playback remains paused.
+    /// Attaches the SDK's file frame sink and starts a paused preview.
     func start(
         sink: any RealtimeExternalFrameSink
     ) async throws {
@@ -121,6 +122,7 @@ final class VideoFileSource: RealtimeExternalVideoSource {
             )
         }
         try Task.checkCancellation()
+
         self.sink = sink
         delivery = stillFrames(to: sink)
     }
@@ -132,10 +134,12 @@ final class VideoFileSource: RealtimeExternalVideoSource {
         await stopDelivery()
         guard revision == current, let sink, sink.isRequestingFrames else { throw CancellationError() }
         try Task.checkCancellation()
+
         let decoder = decoder
         let frames = frames
         let loop = loop
         frames.set(firstFrame)
+
         delivery = Task.detached(priority: .userInitiated) {
             do {
                 try await decoder.play(
@@ -150,6 +154,7 @@ final class VideoFileSource: RealtimeExternalVideoSource {
                     },
                     audio: { try sink.pushFileAudio($0) }
                 )
+
                 try await Self.deliverStillFrames(
                     frames,
                     to: sink,
@@ -170,7 +175,7 @@ final class VideoFileSource: RealtimeExternalVideoSource {
         delivery = stillFrames(to: sink)
     }
 
-    /// Stops decoding and all frame delivery before releasing the attachment.
+    /// Detaches the sink and waits for decoding and frame delivery to finish.
     func stop() async {
         revision = UUID()
         sink = nil
@@ -217,14 +222,17 @@ final class VideoFileSource: RealtimeExternalVideoSource {
         }
     }
 
-    /// Submits an owned composed frame without changing its display orientation.
+    /// Submits an oriented frame with a monotonic host timestamp in microseconds.
     private nonisolated static func emit(
         _ frame: VideoFrame,
         to sink: any RealtimeExternalFrameSink,
         timestampUs: Int64
     ) {
         if case .pixelBuffer(let pixels) = frame.storage {
-            sink.pushVideo(pixels, timestampUs: timestampUs)
+            sink.pushVideo(
+                pixels,
+                timestampUs: timestampUs
+            )
         }
     }
 

@@ -439,10 +439,13 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
         }
     }
 
-    /// Releases a disconnected file video source without affecting other source kinds.
+    /// Releases the local video file after disconnection.
     func stopLocalVideoStream() async throws {
         try await lifecycleManager.run(kind: .media) { [self] token in
-            try await ensureDisconnected(message: "Disconnect realtime before stopping the local video stream")
+            try await ensureDisconnected(
+                message: "Disconnect realtime before stopping the local video stream"
+            )
+
             token.setFailureScope(.all)
             await mediaController.stopLocalVideoStream()
             try await completeLocalMediaStop(token)
@@ -498,6 +501,7 @@ actor XmaxRealtimeManager: XmaxRealtimeManaging {
                     message: "Camera switching requires a local camera stream"
                 )
             }
+
             let wasGenerating = try cameraSwitchRequiresGenerationRestart(in: current)
 
             if wasGenerating {

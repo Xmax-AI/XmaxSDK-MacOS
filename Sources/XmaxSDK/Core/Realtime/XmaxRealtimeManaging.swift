@@ -303,28 +303,31 @@ public protocol XmaxRealtimeManaging: Sendable {
     ///   cancelled.
     func stopLocalCameraStream() async throws
 
-    /// Creates a video generation input from a local file.
+    /// Creates a local video stream from a file for preview and realtime generation.
     ///
-    /// Creation prepares a paused first-frame preview. A new generation plays from the beginning;
-    /// condition updates preserve playback. Stopping generation or disconnecting pauses playback,
-    /// retaining the last frame. File audio is not played locally. Dimensions and orientation come
-    /// from the file, with scaling to the model's media limits and its default frame rate.
+    /// The preview shows the first frame until generation starts. Each new generation plays
+    /// the file from the beginning. Updating conditions preserves the playback position.
+    /// Stopping generation or disconnecting pauses playback and retains the last frame.
+    ///
+    /// XmaxSDK applies the file's orientation, scales the video to the model's media limits,
+    /// and uses the model's default frame rate. When enabled, file audio is sent without local playback.
     ///
     /// - Parameters:
-    ///   - fileURL: A readable local video file.
-    ///   - loop: Whether playback repeats; true by default. Otherwise the last frame remains after playback ends.
-    ///   - includeAudio: Whether to send available file audio; true by default.
+    ///   - fileURL: A local video file that must remain readable throughout playback.
+    ///   - loop: Whether playback repeats. Defaults to `true`. When `false`, playback ends on the last frame.
+    ///   - includeAudio: Whether to send the file's audio track if present. Defaults to `true`.
     ///
     /// - Returns: A local stream for preview and `startGeneration(localStream:context:)`.
     ///
-    /// - Throws: An error if the file cannot be decoded, another stream or operation exists, or creation is cancelled.
+    /// - Throws: An error if the file cannot be decoded, a local stream already exists, another
+    ///   operation conflicts, or creation is cancelled.
     func createLocalVideoStream(
         fileURL: URL,
         loop: Bool,
         includeAudio: Bool
     ) async throws -> RealtimeMediaStream
 
-    /// Releases a disconnected file video stream and its decoder and preview resources.
+    /// Stops file playback and releases the local video stream and its preview after disconnection.
     ///
     /// - Throws: An error if realtime is connected, another operation conflicts, or the operation is cancelled.
     func stopLocalVideoStream() async throws

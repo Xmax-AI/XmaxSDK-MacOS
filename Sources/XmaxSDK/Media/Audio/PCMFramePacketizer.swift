@@ -56,17 +56,22 @@ struct PCMFramePacketizer {
         let limit = totalSamples ?? Int.max
         let position = sampleOffset ?? writeOffset
         let available = data.count / Self.sampleSize
-        guard available > 0, writeOffset < limit, position < limit, position > writeOffset - available else {
+        guard available > 0, writeOffset < limit,
+            position < limit, position > writeOffset - available
+        else {
             return
         }
+
         appendSilence(until: position)
         let skipped = writeOffset - position
         let count = min(available - skipped, limit - writeOffset)
-        pending.append(Segment(
-            data: data,
-            start: skipped,
-            count: count
-        ))
+        pending.append(
+            Segment(
+                data: data,
+                start: skipped,
+                count: count
+            )
+        )
         writeOffset += count
     }
 
@@ -79,9 +84,12 @@ struct PCMFramePacketizer {
     mutating func nextFrame() -> (data: Data, sampleOffset: Int)? {
         let size = AudioFrame.samplesPerFrame
         guard writeOffset - readOffset >= size else { return nil }
+
         let offset = readOffset
         readOffset += size
-        if pending[0].count == size, let data = pending[0].data, data.count == size * Self.sampleSize {
+        if pending[0].count == size,
+            let data = pending[0].data, data.count == size * Self.sampleSize
+        {
             pending.removeFirst()
             return (data, offset)
         }
@@ -99,6 +107,7 @@ struct PCMFramePacketizer {
                     with: data[start..<start + bytes]
                 )
             }
+
             filled += count
             pending[0].start += count
             pending[0].count -= count
@@ -112,11 +121,13 @@ struct PCMFramePacketizer {
         until position: Int
     ) {
         guard position > writeOffset else { return }
-        pending.append(Segment(
-            data: nil,
-            start: 0,
-            count: position - writeOffset
-        ))
+        pending.append(
+            Segment(
+                data: nil,
+                start: 0,
+                count: position - writeOffset
+            )
+        )
         writeOffset = position
     }
 }

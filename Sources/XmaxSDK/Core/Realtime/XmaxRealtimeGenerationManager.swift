@@ -81,7 +81,7 @@ actor XmaxRealtimeGenerationManager {
     ///   - faceRestoration: Whether to enable face restoration.
     ///   - generationVideoFormat: The server generation format; `nil` uses the local media format.
     ///   - paddingContain: Whether to pad the image to preserve all content.
-    ///   - onStarted: Starts file playback after signaling, before result confirmation is awaited.
+    ///   - onStarted: Called after sending the generation request and before awaiting confirmation.
     ///   - ensureCurrent: The callback checking this operation's validity.
     ///
     /// - Returns: The generation task identifier whose result stream and first frame are ready.
@@ -109,10 +109,12 @@ actor XmaxRealtimeGenerationManager {
             faceRestoration: faceRestoration,
             paddingContain: paddingContain
         )
+
         do {
             try ensureCurrent()
             try await onStarted()
             try ensureCurrent()
+
             try await withTaskCancellationHandler {
                 try await confirmation.value
             } onCancel: {

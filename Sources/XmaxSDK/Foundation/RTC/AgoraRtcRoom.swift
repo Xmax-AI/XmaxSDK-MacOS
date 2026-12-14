@@ -139,6 +139,7 @@ final class AgoraRtcRoom: RtcRoom, @unchecked Sendable {
                 }
             }
             videoSink = sink
+
             // Agora configures raw frame observation when the connection joins.
             guard platform.setRemoteVideoSink(sink) else {
                 throw XmaxError(

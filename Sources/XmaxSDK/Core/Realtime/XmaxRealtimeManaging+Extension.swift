@@ -97,7 +97,9 @@ public extension XmaxRealtimeManaging {
         )
     }
 
-    /// Creates a local file video stream with available file audio enabled.
+    /// Creates a local video stream from a file and includes its audio track if available.
+    ///
+    /// Playback loops by default. Set `loop` to `false` to hold the last frame when the file ends.
     func createLocalVideoStream(
         fileURL: URL,
         loop: Bool = true
@@ -109,7 +111,7 @@ public extension XmaxRealtimeManaging {
         )
     }
 
-    /// Creates a looping local file video stream with optional file audio.
+    /// Creates a looping video stream from a local file with optional audio.
     func createLocalVideoStream(
         fileURL: URL,
         includeAudio: Bool
