@@ -26,17 +26,30 @@ final class AgoraRtcRoomConcurrencyTests: XCTestCase, @unchecked Sendable {
         await fulfillment(of: [unexpected], timeout: 0.1)
     }
 
-    func testJoinDoesNotRegisterObserverUntilRemoteFramesAreRequested() async throws {
+    func testVideoObserverIsRegisteredBeforeJoiningAndRetainedAcrossListenerChanges() async throws {
         let (room, engine) = try await joinedRoom()
         defer { room.destroy() }
-        XCTAssertEqual(engine.registrationCount, 0, "Entering the RTC room must not wait for raw video registration")
-        XCTAssertNil(engine.videoDelegate)
+        XCTAssertEqual(engine.registrationCount, 1)
+        XCTAssertTrue(engine.hadVideoObserverAtJoin, "Agora negotiates raw video observation when joining")
+        XCTAssertNotNil(engine.videoDelegate)
 
         try room.setRemoteVideoFrameListener({ _ in }, for: "bot")
         XCTAssertEqual(engine.registrationCount, 1)
         XCTAssertNotNil(engine.videoDelegate)
         try room.setRemoteVideoFrameListener(nil, for: "bot")
         XCTAssertEqual(engine.registrationCount, 1, "Removing a listener must not register an observer")
+    }
+
+    func testObserverRegistrationFailureDoesNotJoinTheRoom() throws {
+        let engine = CallbackWaitingAgoraEngine()
+        engine.acceptVideoRegistration = false
+        let platform = CallbackWaitingRoomPlatform(engine: engine, audioTrackID: nil)
+        let room = AgoraRtcRoom(platform: platform, roomID: "room")
+        defer { room.destroy() }
+        XCTAssertThrowsError(try room.join(configuration: RoomJoinConfiguration(roomID: "room", userID: "host", token: "test"))) {
+            XCTAssertEqual(($0 as? XmaxError)?.code, .rtcError)
+        }
+        XCTAssertNil(engine.roomDelegate)
     }
 
     func testRemoteFramesAreRoutedOnlyToMatchingSubscriptions() async throws {
@@ -282,6 +295,8 @@ private final class CallbackWaitingAgoraEngine: AgoraRtcRoomEngine, @unchecked S
     var callbackReturned: Bool?
     var leaveCount = 0
     var registrationCount = 0
+    var hadVideoObserverAtJoin = false
+    var acceptVideoRegistration = true
     var lastAudioPublication: (microphone: Bool, custom: Bool, trackID: Int)?
     var lastVideoPublication: (camera: Bool, custom: Bool)?
 
@@ -304,6 +319,7 @@ private final class CallbackWaitingAgoraEngine: AgoraRtcRoomEngine, @unchecked S
 
     func setVideoFrameDelegate(_ delegate: (any AgoraVideoFrameDelegate)?) -> Bool {
         if delegate != nil { registrationCount += 1 }
+        if delegate != nil, !acceptVideoRegistration { return false }
         if delegate == nil { onUnregister?() }
         videoDelegate = delegate
         return true
@@ -314,6 +330,7 @@ private final class CallbackWaitingAgoraEngine: AgoraRtcRoomEngine, @unchecked S
         delegate: (any AgoraRtcEngineDelegate)?, mediaOptions: AgoraRtcChannelMediaOptions,
         joinSuccess: ((String, UInt, Int) -> Void)?
     ) -> Int32 {
+        hadVideoObserverAtJoin = videoDelegate != nil
         roomDelegate = delegate
         let user = AgoraUserInfo()
         user.uid = 42

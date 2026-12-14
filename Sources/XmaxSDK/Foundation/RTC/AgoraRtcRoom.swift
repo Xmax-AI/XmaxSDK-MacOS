@@ -139,6 +139,13 @@ final class AgoraRtcRoom: RtcRoom, @unchecked Sendable {
                 }
             }
             videoSink = sink
+            // Agora configures raw frame observation when the connection joins.
+            guard platform.setRemoteVideoSink(sink) else {
+                throw XmaxError(
+                    code: .rtcError,
+                    message: "Failed to register RTC video frame observer"
+                )
+            }
 
             let audioSink = RtcRemoteAudioSink { [weak self] uid, channelID in
                 guard let self else { return nil }
@@ -350,15 +357,6 @@ final class AgoraRtcRoom: RtcRoom, @unchecked Sendable {
         try platform.lock.withLock {
             try requireJoined()
             let uid = try resolveUID(userID)
-            // Joining does not depend on raw video access. Register only when frames are requested.
-            if listener != nil {
-                guard let videoSink, platform.setRemoteVideoSink(videoSink) else {
-                    throw XmaxError(
-                        code: .rtcError,
-                        message: "Failed to register RTC video frame observer"
-                    )
-                }
-            }
             callbackLock.withLock {
                 if !callbackState.isClosed {
                     callbackState.frameListeners[uid] = listener.map(RtcRemoteVideoSink.Subscription.init)
